@@ -1,0 +1,30 @@
+# Secrets & environment variables (never commit real keys!)
+.env
+.env.*
+!.env.example
+
+# Rust build artifacts (keep Cargo.lock committed for binary apps)
+target/
+backend/frontend_dist
+
+# Node & Vite build outputs
+node_modules/
+dist/
+dist-ssr/
+*.local
+
+# Local SQLite databases & production volume data
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs & OS/Editor files
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp

@@ -1,0 +1,10 @@
+{
+  "name": "sibita-monorepo",
+  "private": true,
+  "scripts": {
+    "dev": "concurrently -n \"UI,API\" -c \"cyan,yellow\" \"npm --prefix frontend run dev\" \"cargo watch -C backend -w src -w Cargo.toml -x run\""
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}

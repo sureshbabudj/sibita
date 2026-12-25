@@ -1,0 +1,26 @@
+# Stage 1: Build React Frontend
+FROM node:22-alpine AS frontend-builder
+WORKDIR /app/frontend
+COPY frontend/package*.json ./
+RUN npm ci
+COPY frontend/ ./
+RUN npm run build
+
+# Stage 2: Build Rust Backend (with React dist/ embedded inside)
+FROM rust:1.85-alpine AS backend-builder
+RUN apk add --no-cache musl-dev
+WORKDIR /app/backend
+COPY backend/Cargo.toml ./
+# Cache dependencies first
+RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+COPY backend/src ./src
+COPY --from=frontend-builder /app/frontend/dist ./frontend_dist
+RUN touch src/main.rs && cargo build --release
+
+# Stage 3: Ultra-minimal Runtime Image (<15 MB)
+FROM gcr.io/distroless/static-debian12
+WORKDIR /app
+COPY --from=backend-builder /app/backend/target/release/sibita /app/sibita
+ENV RUST_LOG=info
+EXPOSE 8080
+ENTRYPOINT ["/app/sibita"]

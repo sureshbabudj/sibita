@@ -1,0 +1,25 @@
+# Version control & docs
+.git
+.gitignore
+.dockerignore
+*.md
+
+# Secrets & local runtime data
+.env
+.env.*
+data/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+
+# Nested dependencies & local build outputs (rebuilt cleanly inside Docker)
+**/node_modules
+**/dist
+**/frontend_dist
+**/target
+
+# OS & editor files
+**/.DS_Store
+.vscode
+.idea
+**/*.log
