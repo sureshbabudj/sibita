@@ -19,7 +19,8 @@ const payload: IngestPayload = {
   kind_id: 3,
   name: "Ada",
   email: "ada@example.com",
-  message: "Crash on launch",
+  title: "Crash on launch",
+  description: "",
   website: "",
 };
 

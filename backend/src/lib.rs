@@ -17,7 +17,7 @@ use axum::{
 use axum_embed::{FallbackBehavior, ServeEmbed};
 use notifier::Notifier;
 use routes::{
-    auth::{change_password, login, logout, logout_all, me},
+    auth::{change_password, delete_me, login, logout, logout_all, me, update_me},
     health::health,
     ingest::ingest_ticket,
     invitations::{
@@ -29,16 +29,23 @@ use routes::{
         list_global_kinds, list_project_kinds, update_global_kind, update_project_kind,
     },
     projects::{
-        create_project, delete_project, get_project, list_project_members, list_projects,
-        remove_project_member, update_project, update_project_member_role, update_project_statuses,
+        add_project_member, create_project, delete_project, get_project, list_project_members,
+        list_projects, remove_project_member, update_project, update_project_member_role,
+        update_project_statuses,
     },
     statuses::{
         create_global_status, create_project_status, delete_global_status, delete_project_status,
         list_global_statuses, list_project_statuses, update_global_status, update_project_status,
     },
-    tickets::{delete_ticket, list_tickets, update_ticket},
+    ticket_details::{
+        create_attachment, create_comment, create_work_log, delete_attachment, delete_comment,
+        delete_work_log, get_ticket_details, toggle_vote, toggle_watch, update_comment,
+        update_work_log,
+    },
+    tickets::{create_ticket, delete_ticket, get_ticket, list_tickets, update_ticket},
     users::{
         delete_user, disable_user, enable_user, list_audit_events, list_users, set_superadmin,
+        update_user,
     },
 };
 use rust_embed::RustEmbed;
@@ -110,14 +117,14 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route("/api/auth/login", post(login))
         .route("/api/auth/logout", post(logout))
         .route("/api/auth/logout-all", post(logout_all))
-        .route("/api/auth/me", get(me))
+        .route("/api/auth/me", get(me).patch(update_me).delete(delete_me))
         .route("/api/auth/password", post(change_password))
         // Public/authed invitation redemption (POST-only body tokens)
         .route("/api/invitations/preview", post(preview_invitation))
         .route("/api/invitations/accept", post(accept_invitation))
         // Superadmin user management & audit
         .route("/api/users", get(list_users))
-        .route("/api/users/{id}", delete(delete_user))
+        .route("/api/users/{id}", patch(update_user).delete(delete_user))
         .route("/api/users/{id}/disable", post(disable_user))
         .route("/api/users/{id}/enable", post(enable_user))
         .route("/api/users/{id}/superadmin", patch(set_superadmin))
@@ -130,7 +137,10 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
                 .patch(update_project)
                 .delete(delete_project),
         )
-        .route("/api/projects/{id}/members", get(list_project_members))
+        .route(
+            "/api/projects/{id}/members",
+            get(list_project_members).post(add_project_member),
+        )
         .route(
             "/api/projects/{project_id}/members/{user_id}",
             patch(update_project_member_role).delete(remove_project_member),
@@ -177,11 +187,29 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             "/api/statuses/{id}",
             patch(update_global_status).delete(delete_global_status),
         )
-        .route("/api/tickets", get(list_tickets))
+        .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route(
             "/api/tickets/{id}",
-            patch(update_ticket).delete(delete_ticket),
+            get(get_ticket).patch(update_ticket).delete(delete_ticket),
         )
+        .route("/api/tickets/{id}/details", get(get_ticket_details))
+        .route("/api/tickets/{id}/comments", post(create_comment))
+        .route(
+            "/api/tickets/{id}/comments/{comment_id}",
+            patch(update_comment).delete(delete_comment),
+        )
+        .route("/api/tickets/{id}/work-logs", post(create_work_log))
+        .route(
+            "/api/tickets/{id}/work-logs/{log_id}",
+            patch(update_work_log).delete(delete_work_log),
+        )
+        .route("/api/tickets/{id}/attachments", post(create_attachment))
+        .route(
+            "/api/tickets/{id}/attachments/{att_id}",
+            delete(delete_attachment),
+        )
+        .route("/api/tickets/{id}/vote", post(toggle_vote))
+        .route("/api/tickets/{id}/watch", post(toggle_watch))
         .fallback_service(ServeEmbed::<FrontendAssets>::with_parameters(
             Some("index.html".to_owned()),
             FallbackBehavior::Ok,

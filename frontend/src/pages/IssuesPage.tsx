@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { TicketEditDialog } from "@/components/TicketEditDialog";
+import { TicketSheet } from "@/components/TicketSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -30,10 +30,10 @@ import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
+  AuthUser,
   KindRecord,
   ProjectRecord,
   StatusRecord,
-  Ticket,
   TicketPatch,
   TicketPriority,
 } from "@/types";
@@ -41,14 +41,24 @@ import type {
 type SortKey = "priority" | "newest" | "oldest" | "project";
 
 export function IssuesPage({
+  user,
   projects,
   globalKinds,
   globalStatuses,
 }: {
+  user: AuthUser;
   projects: ProjectRecord[];
   globalKinds: KindRecord[];
   globalStatuses: StatusRecord[];
 }) {
+  const canDeleteProject = (projectId: number) =>
+    user.is_superadmin ||
+    user.memberships.some((m) => m.project_id === projectId && m.role === "owner");
+  const canEditProject = (projectId: number) =>
+    user.is_superadmin ||
+    user.memberships.some(
+      (m) => m.project_id === projectId && (m.role === "owner" || m.role === "editor"),
+    );
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
 
@@ -59,7 +69,7 @@ export function IssuesPage({
   const query = params.get("q") ?? "";
 
   const [sortBy, setSortBy] = useState<SortKey>("priority");
-  const [editing, setEditing] = useState<Ticket | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -118,7 +128,8 @@ export function IssuesPage({
           t.status_key,
           t.name,
           t.email,
-          t.message,
+          t.title,
+          t.description,
         ];
         if (!hay.some((v) => v.toLowerCase().includes(q))) return false;
       }
@@ -143,6 +154,11 @@ export function IssuesPage({
     query,
     sortBy,
   ]);
+
+  const editing =
+    editingId !== null
+      ? ((ticketsQuery.data ?? []).find((t) => t.id === editingId) ?? null)
+      : null;
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -413,7 +429,7 @@ export function IssuesPage({
                 filtered.map((t) => {
                   const rowStatuses =
                     projects.find((p) => p.id === t.project_id)?.statuses ?? [];
-                  const isDone = t.status_key.toLowerCase() === "done";
+                  const canDelete = canDeleteProject(t.project_id);
                   return (
                     <tr
                       key={t.id}
@@ -421,18 +437,22 @@ export function IssuesPage({
                       className="transition-colors hover:bg-ink-850/40"
                     >
                       <td className="max-w-xs px-3 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditing(t)}
-                          className="flex items-center gap-2 text-left hover:text-signal-500"
-                        >
-                          <span className="font-mono text-[11px] text-ink-400">
+                        <div className="flex items-center gap-2">
+                          <Link
+                            to={`/tickets/${t.id}`}
+                            className="shrink-0 font-mono text-[11px] text-ink-400 hover:text-primary hover:underline"
+                            title="Open issue in full page"
+                          >
                             #{String(t.id).padStart(4, "0")}
-                          </span>
-                          <span className="truncate font-medium text-ink-100">
-                            {t.message || t.name || "Untitled issue"}
-                          </span>
-                        </button>
+                          </Link>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(t.id)}
+                            className="truncate text-left font-medium text-ink-100 hover:text-signal-500"
+                          >
+                            {t.title || t.description || t.name || "Untitled issue"}
+                          </button>
+                        </div>
                       </td>
                       <td className="px-3 py-2.5">
                         <Badge variant="outline">{t.project_name}</Badge>
@@ -506,7 +526,7 @@ export function IssuesPage({
                           <button
                             type="button"
                             aria-label={`Edit issue #${t.id}`}
-                            onClick={() => setEditing(t)}
+                            onClick={() => setEditingId(t.id)}
                             className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-ink-850 hover:text-ink-100"
                           >
                             <PencilIcon className="size-3.5" aria-hidden />
@@ -514,11 +534,11 @@ export function IssuesPage({
                           <button
                             type="button"
                             aria-label={`Delete issue #${t.id}`}
-                            disabled={!isDone}
+                            disabled={!canDelete}
                             title={
-                              !isDone
-                                ? "Mark issue as Done before deleting"
-                                : "Delete issue"
+                              canDelete
+                                ? "Delete issue"
+                                : "Only project owners can delete issues"
                             }
                             onClick={() => deleteTicket.mutate(t.id)}
                             className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
@@ -545,18 +565,15 @@ export function IssuesPage({
       </div>
 
       {editing && (
-        <TicketEditDialog
+        <TicketSheet
           key={editing.id}
           ticket={editing}
+          user={user}
           projects={projects}
           open
-          onOpenChange={(o) => !o && setEditing(null)}
-          onSave={(id, patch) => {
-            updateTicket.mutate(
-              { id, patch },
-              { onSuccess: () => toast.success("Issue updated.") },
-            );
-          }}
+          canEdit={canEditProject(editing.project_id)}
+          canDelete={canDeleteProject(editing.project_id)}
+          onOpenChange={(o) => !o && setEditingId(null)}
         />
       )}
     </div>

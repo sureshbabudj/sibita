@@ -5,5 +5,6 @@ pub mod invitations;
 pub mod kinds;
 pub mod projects;
 pub mod statuses;
+pub mod ticket_details;
 pub mod tickets;
 pub mod users;

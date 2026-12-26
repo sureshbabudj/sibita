@@ -1,4 +1,17 @@
 import { useMemo, useState } from "react";
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCorners,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Columns3Icon,
@@ -10,7 +23,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { TicketEditDialog } from "@/components/TicketEditDialog";
+import { TicketSheet } from "@/components/TicketSheet";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -24,6 +37,7 @@ import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
+  AuthUser,
   ProjectRecord,
   ProjectStatus,
   Ticket,
@@ -32,10 +46,20 @@ import type {
 } from "@/types";
 
 export function TicketsPage({
+  user,
   projects,
 }: {
+  user: AuthUser;
   projects: ProjectRecord[];
 }) {
+  const canDeleteProject = (projectId: number) =>
+    user.is_superadmin ||
+    user.memberships.some((m) => m.project_id === projectId && m.role === "owner");
+  const canEditProject = (projectId: number) =>
+    user.is_superadmin ||
+    user.memberships.some(
+      (m) => m.project_id === projectId && (m.role === "owner" || m.role === "editor"),
+    );
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const projectParam = params.get("project_id");
@@ -49,7 +73,13 @@ export function TicketsPage({
     setParams(next);
   };
 
-  const [editing, setEditing] = useState<Ticket | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor),
+  );
 
   const ticketsQuery = useQuery({
     queryKey: ["tickets", activeProjectId, null],
@@ -57,6 +87,8 @@ export function TicketsPage({
   });
 
   const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
+  const editing =
+    editingId !== null ? (allTickets.find((t) => t.id === editingId) ?? null) : null;
 
   // Automatic swimlane columns ordered by weight ASC.
   const columns = useMemo<ProjectStatus[]>(() => {
@@ -77,7 +109,8 @@ export function TicketsPage({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
       api.updateTicket(id, patch),
     onMutate: async ({ id, patch }) => {
-      await qc.cancelQueries({ queryKey: ["tickets"] });
+      // Update cache synchronously before awaiting cancelQueries so the card
+      // never flashes back to its origin swimlane on drop.
       const snap = qc.getQueriesData<Ticket[]>({ queryKey: ["tickets"] });
       const nextProject =
         patch.project_id != null
@@ -111,6 +144,7 @@ export function TicketsPage({
           }),
         );
       }
+      await qc.cancelQueries({ queryKey: ["tickets"] });
       return { snap };
     },
     onError: (err, _v, ctx) => {
@@ -142,6 +176,29 @@ export function TicketsPage({
       void qc.invalidateQueries({ queryKey: ["tickets"] });
     },
   });
+
+  const handleDragStart = (event: DragStartEvent) => {
+    const ticket = event.active.data.current?.ticket as Ticket | undefined;
+    setActiveTicket(ticket ?? null);
+  };
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    setActiveTicket(null);
+    const { active, over } = event;
+    if (!over) return;
+    const ticket = active.data.current?.ticket as Ticket | undefined;
+    if (!ticket) return;
+    const targetStatusId = Number(String(over.id).replace("status-", ""));
+    if (!Number.isFinite(targetStatusId) || ticket.status_id === targetStatusId) return;
+
+    const project = projects.find((p) => p.id === ticket.project_id);
+    if (!project?.statuses.some((s) => s.id === targetStatusId)) {
+      toast.error(`That status isn't enabled for ${ticket.project_name}.`);
+      return;
+    }
+
+    updateTicket.mutate({ id: ticket.id, patch: { status_id: targetStatusId } });
+  };
 
   const issuesHref = activeProjectId
     ? `/issues?project_id=${activeProjectId}`
@@ -242,117 +299,181 @@ export function TicketsPage({
           </Button>
         </div>
       ) : (
-        <div className="flex gap-2 overflow-x-auto pb-3" data-testid="kanban-board">
-          {columns.map((col) => {
-            const items = allTickets.filter((t) => t.status_id === col.id);
-            const dotClass = statusDotClass(col.key);
-            return (
-              <section
-                key={col.id}
-                aria-label={col.name}
-                className="flex min-h-96 min-w-74 flex-1 flex-col rounded-xl border border-border bg-secondary/45 p-0.75"
-              >
-                <header className="mb-2 flex items-center gap-2 px-1">
-                  <span
-                    className={cn("size-2.5 shrink-0 rounded-full", dotClass)}
-                    aria-hidden
-                  />
-                  <h2 className="truncate text-sm font-semibold text-foreground">
-                    {col.name}
-                  </h2>
-                  <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground shadow-2xs">
-                    {items.length}
-                  </span>
-                  <span className="flex-1" />
-                  <Link
-                    to={
-                      activeProjectId
-                        ? `/tickets/new?project_id=${activeProjectId}`
-                        : "/tickets/new"
-                    }
-                    aria-label={`Add issue to ${col.name}`}
-                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
-                  >
-                    <PlusIcon className="size-4" aria-hidden />
-                  </Link>
-                </header>
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCorners}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={() => setActiveTicket(null)}
+        >
+          <div className="flex gap-2 overflow-x-auto pb-3" data-testid="kanban-board">
+            {columns.map((col) => {
+              const items = allTickets.filter((t) => t.status_id === col.id);
+              return (
+                <SwimlaneColumn
+                  key={col.id}
+                  col={col}
+                  items={items}
+                  activeProjectId={activeProjectId}
+                  projects={projects}
+                  canDragForProject={canEditProject}
+                  canDeleteForProject={canDeleteProject}
+                  onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
+                  onDelete={(id) => deleteTicket.mutate(id)}
+                  onEdit={(ticket) => setEditingId(ticket.id)}
+                />
+              );
+            })}
+          </div>
 
-                {items.length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-4 py-10 text-center">
-                    <p className="text-xs font-medium text-muted-foreground">
-                      No issues here yet
-                    </p>
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      className="mt-3 h-7 text-xs"
-                    >
-                      <Link to="/tickets/new">+ Add issue</Link>
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3">
-                    {items.map((ticket) => {
-                      const projectStatuses =
-                        projects.find((p) => p.id === ticket.project_id)?.statuses ?? [];
-                      return (
-                        <KanbanCard
-                          key={ticket.id}
-                          ticket={ticket}
-                          statuses={projectStatuses}
-                          onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
-                          onDelete={(id) => deleteTicket.mutate(id)}
-                          onEdit={setEditing}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
+          <DragOverlay dropAnimation={null}>
+            {activeTicket ? <KanbanCardPreview ticket={activeTicket} /> : null}
+          </DragOverlay>
+        </DndContext>
       )}
 
       {editing && (
-        <TicketEditDialog
+        <TicketSheet
           key={editing.id}
           ticket={editing}
+          user={user}
           projects={projects}
           open
-          onOpenChange={(o) => !o && setEditing(null)}
-          onSave={(id, patch) => {
-            updateTicket.mutate(
-              { id, patch },
-              { onSuccess: () => toast.success("Issue updated.") },
-            );
-          }}
+          canEdit={canEditProject(editing.project_id)}
+          canDelete={canDeleteProject(editing.project_id)}
+          onOpenChange={(o) => !o && setEditingId(null)}
         />
       )}
     </div>
   );
 }
 
+function SwimlaneColumn({
+  col,
+  items,
+  activeProjectId,
+  projects,
+  canDragForProject,
+  canDeleteForProject,
+  onUpdate,
+  onDelete,
+  onEdit,
+}: {
+  col: ProjectStatus;
+  items: Ticket[];
+  activeProjectId: number | null;
+  projects: ProjectRecord[];
+  canDragForProject: (projectId: number) => boolean;
+  canDeleteForProject: (projectId: number) => boolean;
+  onUpdate: (id: number, patch: TicketPatch) => void;
+  onDelete: (id: number) => void;
+  onEdit: (ticket: Ticket) => void;
+}) {
+  const { isOver, setNodeRef } = useDroppable({ id: `status-${col.id}` });
+  const dotClass = statusDotClass(col.key);
+
+  return (
+    <section
+      ref={setNodeRef}
+      aria-label={col.name}
+      className={cn(
+        "flex min-h-96 min-w-74 flex-1 flex-col rounded-xl border border-border bg-secondary/45 p-0.75 transition-colors",
+        isOver && "border-primary/50 bg-primary/5 ring-2 ring-primary/30",
+      )}
+    >
+      <header className="mb-2 flex items-center gap-2 px-1">
+        <span
+          className={cn("size-2.5 shrink-0 rounded-full", dotClass)}
+          aria-hidden
+        />
+        <h2 className="truncate text-sm font-semibold text-foreground">{col.name}</h2>
+        <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground shadow-2xs">
+          {items.length}
+        </span>
+        <span className="flex-1" />
+        <Link
+          to={
+            activeProjectId
+              ? `/tickets/new?project_id=${activeProjectId}`
+              : "/tickets/new"
+          }
+          aria-label={`Add issue to ${col.name}`}
+          className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
+        >
+          <PlusIcon className="size-4" aria-hidden />
+        </Link>
+      </header>
+
+      {items.length === 0 ? (
+        <div
+          className={cn(
+            "flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-4 py-10 text-center",
+            isOver && "border-primary/50 bg-primary/5",
+          )}
+        >
+          <p className="text-xs font-medium text-muted-foreground">No issues here yet</p>
+          <Button asChild variant="outline" size="sm" className="mt-3 h-7 text-xs">
+            <Link to="/tickets/new">+ Add issue</Link>
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {items.map((ticket) => {
+            const projectStatuses =
+              projects.find((p) => p.id === ticket.project_id)?.statuses ?? [];
+            return (
+              <KanbanCard
+                key={ticket.id}
+                ticket={ticket}
+                statuses={projectStatuses}
+                canDrag={canDragForProject(ticket.project_id)}
+                canDelete={canDeleteForProject(ticket.project_id)}
+                onUpdate={onUpdate}
+                onDelete={onDelete}
+                onEdit={onEdit}
+              />
+            );
+          })}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function KanbanCard({
   ticket,
   statuses,
+  canDrag,
+  canDelete,
   onUpdate,
   onDelete,
   onEdit,
 }: {
   ticket: Ticket;
   statuses: ProjectStatus[];
+  canDrag: boolean;
+  canDelete: boolean;
   onUpdate: (id: number, patch: TicketPatch) => void;
   onDelete: (id: number) => void;
   onEdit: (ticket: Ticket) => void;
 }) {
-  const isDone = ticket.status_key.toLowerCase() === "done";
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
+    id: ticket.id,
+    disabled: !canDrag,
+    data: { ticket },
+  });
 
   return (
     <article
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
       data-testid="ticket-card"
-      className="group rounded-xl border border-border bg-card p-3.5 shadow-xs transition-shadow hover:shadow-md"
+      className={cn(
+        "group rounded-xl border border-border bg-card p-3.5 shadow-xs transition-shadow hover:shadow-md",
+        canDrag && "cursor-grab touch-none active:cursor-grabbing",
+        isDragging && "opacity-40",
+      )}
     >
       {/* Top row: Kind pill (left) + Priority pill (right) */}
       <div className="flex items-center justify-between gap-2">
@@ -393,11 +514,18 @@ function KanbanCard({
         onClick={() => onEdit(ticket)}
         className="mt-3 block w-full text-left text-sm font-semibold leading-snug text-card-foreground line-clamp-2 hover:text-primary"
       >
-        {ticket.message || ticket.name || `Issue #${ticket.id}`}
+        {ticket.title || ticket.description || ticket.name || `Issue #${ticket.id}`}
       </button>
 
       <p className="mt-1.5 text-[11px] text-muted-foreground">
-        <span className="font-mono">#{String(ticket.id).padStart(4, "0")}</span>
+        <Link
+          to={`/tickets/${ticket.id}`}
+          onClick={(e) => e.stopPropagation()}
+          className="font-mono hover:text-primary hover:underline"
+          title="Open issue in full page"
+        >
+          #{String(ticket.id).padStart(4, "0")}
+        </Link>
         {" · "}
         {formatTimestamp(ticket.created_at)}
       </p>
@@ -437,8 +565,10 @@ function KanbanCard({
           <button
             type="button"
             aria-label={`Delete issue #${ticket.id}`}
-            disabled={!isDone}
-            title={!isDone ? "Mark issue as Done before deleting" : "Delete issue"}
+            disabled={!canDelete}
+            title={
+              canDelete ? "Delete issue" : "Only project owners can delete issues"
+            }
             onClick={() => onDelete(ticket.id)}
             className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -456,6 +586,45 @@ function KanbanCard({
         <span className="truncate">{ticket.project_name}</span>
       </div>
     </article>
+  );
+}
+
+function KanbanCardPreview({ ticket }: { ticket: Ticket }) {
+  return (
+    <div className="w-74 rotate-1 cursor-grabbing rounded-xl border border-primary/40 bg-card p-3.5 shadow-xl ring-2 ring-primary/20">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex max-w-[60%] items-center truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-card-foreground">
+          {ticket.kind_name}
+        </span>
+        <span
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium",
+            priorityPillClass(ticket.priority),
+          )}
+        >
+          <span
+            className={cn("size-1.5 rounded-full", priorityDotClass(ticket.priority))}
+            aria-hidden
+          />
+          {priorityLabel(ticket.priority)}
+        </span>
+      </div>
+      <p className="mt-3 line-clamp-2 text-sm font-semibold leading-snug text-card-foreground">
+        {ticket.title || ticket.description || ticket.name || `Issue #${ticket.id}`}
+      </p>
+      <p className="mt-1.5 text-[11px] text-muted-foreground">
+        <span className="font-mono">#{String(ticket.id).padStart(4, "0")}</span>
+        {" · "}
+        {formatTimestamp(ticket.created_at)}
+      </p>
+      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-2.5 py-2 text-xs font-medium text-card-foreground">
+        <FolderIcon
+          className={cn("size-3.5 shrink-0", projectFolderColor(ticket.project_id))}
+          aria-hidden
+        />
+        <span className="truncate">{ticket.project_name}</span>
+      </div>
+    </div>
   );
 }
 

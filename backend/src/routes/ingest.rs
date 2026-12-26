@@ -32,20 +32,32 @@ pub async fn ingest_ticket(
 
     let name = trim_cap(&payload.name, 100);
     let email = trim_cap(&payload.email, 150);
-    let message = trim_cap(&payload.message, 1500);
+    let description = trim_cap(&payload.description, 2000);
+    let raw_title = trim_cap(&payload.title, 160);
+    let title = if !raw_title.is_empty() {
+        raw_title
+    } else if !description.is_empty() {
+        let first = description.lines().next().unwrap_or(&description);
+        trim_cap(first, 160)
+    } else if !name.is_empty() {
+        name.clone()
+    } else {
+        "Untitled issue".to_string()
+    };
     // Always force initial workflow priority server-side on the public endpoint.
     let priority = TicketPriority::Normal;
 
     // Deduplicate identical non-blank submissions within the last 5 minutes.
-    if !email.is_empty() || !message.is_empty() {
+    if !email.is_empty() || !description.is_empty() || !title.is_empty() {
         let dup_count: (i64,) = sqlx::query_as(
             "SELECT COUNT(*) FROM tickets
-             WHERE project_id = ? AND email = ? AND message = ?
+             WHERE project_id = ? AND email = ? AND title = ? AND description = ?
              AND created_at >= datetime('now', '-5 minutes')",
         )
         .bind(payload.project_id)
         .bind(&email)
-        .bind(&message)
+        .bind(&title)
+        .bind(&description)
         .fetch_one(&state.read_db)
         .await?;
 
@@ -55,15 +67,16 @@ pub async fn ingest_ticket(
     }
 
     sqlx::query(
-        "INSERT INTO tickets (project_id, kind_id, status_id, name, email, message, priority, priority_rank)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO tickets (project_id, kind_id, status_id, name, email, title, description, priority, priority_rank)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(payload.project_id)
     .bind(payload.kind_id)
     .bind(status_id)
     .bind(&name)
     .bind(&email)
-    .bind(&message)
+    .bind(&title)
+    .bind(&description)
     .bind(priority)
     .bind(priority.rank())
     .execute(&state.write_db)
@@ -76,7 +89,8 @@ pub async fn ingest_ticket(
         priority,
         name,
         email,
-        message,
+        title,
+        description,
     });
 
     Ok(StatusCode::CREATED)

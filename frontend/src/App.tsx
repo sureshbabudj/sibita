@@ -38,14 +38,12 @@ import {
 import { toast } from "sonner";
 import { AccessGate } from "@/components/AccessGate";
 import { GlobalSearch } from "@/components/GlobalSearch";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useTheme } from "@/hooks/useTheme";
 import { ApiError, api } from "@/lib/api";
 import { openCount } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
+import { AccountPage } from "@/pages/AccountPage";
 import { InvitePage } from "@/pages/InvitePage";
 import { IssuesPage } from "@/pages/IssuesPage";
 import { KindsPage } from "@/pages/KindsPage";
@@ -55,6 +53,7 @@ import { NewTicketPage } from "@/pages/NewTicketPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { StatusesPage } from "@/pages/StatusesPage";
 import { TeamPage } from "@/pages/TeamPage";
+import { TicketDetailPage } from "@/pages/TicketDetailPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 import type { AuthUser } from "@/types";
 
@@ -106,6 +105,10 @@ export default function App({ initialEntries }: { initialEntries?: string[] } = 
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith("/tickets/new")) return "New issue";
+  if (pathname.startsWith("/tickets/")) {
+    const id = pathname.split("/")[2];
+    return id ? `Issue #${id}` : "Issue";
+  }
   if (pathname.startsWith("/projects/new")) return "New project";
   if (pathname.startsWith("/kinds/new")) return "New kind";
   if (pathname.startsWith("/issues")) return "All Issues";
@@ -113,6 +116,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/kinds")) return "Kinds";
   if (pathname.startsWith("/statuses")) return "Statuses";
   if (pathname.startsWith("/team")) return "Team & Access";
+  if (pathname.startsWith("/account")) return "Account";
   return "Board";
 }
 
@@ -224,7 +228,32 @@ function DeskRoutes() {
     }
   };
 
-  const sidebarContent = (
+  const sidebarContent = sidebarCollapsed ? (
+    <div className="flex h-full flex-col items-center bg-ink-900 py-3">
+      <Link
+        to="/tickets"
+        title="Sibita"
+        className="mb-4 flex size-8 items-center justify-center rounded-lg bg-signal-500 p-1 text-white"
+      >
+        <Icon />
+      </Link>
+
+      <nav aria-label="Primary" className="flex flex-1 flex-col items-center gap-1.5">
+        <RailIconLink to="/tickets" icon={InboxIcon} label="Board" />
+        <RailIconLink to="/issues" icon={ListChecksIcon} label="All Issues" />
+        <RailIconLink to="/projects" icon={LayersIcon} label="Projects" />
+        <RailIconLink to="/kinds" icon={TagIcon} label="Kinds" />
+        <RailIconLink to="/statuses" icon={CircleDotIcon} label="Statuses" />
+        {canManageTeam && (
+          <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
+        )}
+      </nav>
+
+      <div className="mt-2">
+        <AccountPopover user={user} onLogout={handleLogout} compact />
+      </div>
+    </div>
+  ) : (
     <div className="flex h-full flex-col bg-ink-900">
       <div className="flex h-14 items-center justify-between border-b border-ink-800 px-4">
         <Link
@@ -391,8 +420,8 @@ function DeskRoutes() {
     <div className="flex min-h-screen bg-ink-950">
       <aside
         className={cn(
-          "sticky top-0 hidden h-screen w-60 shrink-0 border-r border-ink-800",
-          !sidebarCollapsed && "lg:block",
+          "sticky top-0 hidden h-screen shrink-0 border-r border-ink-800 transition-[width] duration-200 lg:block",
+          sidebarCollapsed ? "w-14" : "w-60",
         )}
       >
         {sidebarContent}
@@ -469,11 +498,15 @@ function DeskRoutes() {
         <main className="w-full flex-1 px-4 py-6 lg:px-6">
           <Routes>
             <Route path="/" element={<Navigate to="/tickets" replace />} />
-            <Route path="/tickets" element={<TicketsPage projects={projects} />} />
+            <Route
+              path="/tickets"
+              element={<TicketsPage user={user} projects={projects} />}
+            />
             <Route
               path="/issues"
               element={
                 <IssuesPage
+                  user={user}
                   projects={projects}
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
@@ -482,7 +515,13 @@ function DeskRoutes() {
             />
             <Route
               path="/tickets/new"
-              element={<NewTicketPage projects={projects} onCreated={refreshAll} />}
+              element={
+                <NewTicketPage user={user} projects={projects} onCreated={refreshAll} />
+              }
+            />
+            <Route
+              path="/tickets/:id"
+              element={<TicketDetailPage user={user} projects={projects} />}
             />
             <Route
               path="/projects"
@@ -533,6 +572,25 @@ function DeskRoutes() {
             <Route
               path="/team"
               element={<TeamPage user={user} projects={projects} />}
+            />
+            <Route
+              path="/account"
+              element={
+                <AccountPage
+                  key={`${user.id}-${user.username}-${user.email}`}
+                  user={user}
+                  onUpdated={(next) => {
+                    qc.setQueryData(["auth", "me"], next);
+                    void qc.invalidateQueries({ queryKey: ["users"] });
+                    void qc.invalidateQueries({ queryKey: ["members"] });
+                  }}
+                  onSignedOut={() => {
+                    qc.clear();
+                    qc.setQueryData(["auth", "me"], null);
+                    void meQuery.refetch();
+                  }}
+                />
+              }
             />
             <Route path="*" element={<Navigate to="/tickets" replace />} />
           </Routes>
@@ -587,117 +645,109 @@ function SidebarLink({
   );
 }
 
+function RailIconLink({
+  to,
+  icon: IconComp,
+  label,
+}: {
+  to: string;
+  icon: typeof InboxIcon;
+  label: string;
+}) {
+  return (
+    <NavLink
+      to={to}
+      title={label}
+      aria-label={label}
+      className={({ isActive }) =>
+        cn(
+          "flex size-9 items-center justify-center rounded-md transition-colors",
+          isActive
+            ? "bg-signal-500/12 text-signal-300"
+            : "text-ink-300 hover:bg-ink-850 hover:text-ink-100",
+        )
+      }
+    >
+      <IconComp className="size-4" aria-hidden />
+    </NavLink>
+  );
+}
+
 function AccountPopover({
   user,
   onLogout,
+  compact = false,
 }: {
   user: AuthUser;
   onLogout: (all: boolean) => void;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [ingestKey, setIngestKey] = useState(
-    () => localStorage.getItem("app_ingest_key") ?? "",
-  );
-  const [curPassword, setCurPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-
-  const changePwd = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await api.changePassword(curPassword, newPassword);
-      setCurPassword("");
-      setNewPassword("");
-      setOpen(false);
-      toast.success("Password updated. Please sign in again.");
-      onLogout(false);
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Password change failed.");
-    }
-  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
-          aria-label="Account settings"
-        >
-          <SettingsIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
-          <span className="truncate font-medium">{user.username}</span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="space-y-4">
-        <div className="border-b border-border pb-2">
-          <p className="text-sm font-semibold text-foreground">{user.username}</p>
-          <p className="font-mono text-xs text-muted-foreground">{user.email}</p>
-        </div>
-
-        <form onSubmit={changePwd} className="space-y-2">
-          <Label htmlFor="acct-cur-pw">Change password</Label>
-          <Input
-            id="acct-cur-pw"
-            type="password"
-            placeholder="Current password"
-            value={curPassword}
-            onChange={(e) => setCurPassword(e.target.value)}
-          />
-          <Input
-            id="acct-new-pw"
-            type="password"
-            placeholder="New password (8+ chars)"
-            value={newPassword}
-            onChange={(e) => setNewPassword(e.target.value)}
-          />
-          <Button
-            type="submit"
-            size="sm"
-            variant="outline"
-            className="w-full"
-            disabled={!curPassword || newPassword.length < 8}
+        {compact ? (
+          <button
+            type="button"
+            title={user.username}
+            aria-label="Account settings"
+            className="flex size-9 items-center justify-center rounded-full border border-border bg-secondary text-xs font-semibold text-foreground transition-colors hover:border-primary/40"
           >
-            Update password
-          </Button>
-        </form>
-
-        <div className="space-y-1.5 border-t border-border pt-3">
-          <Label htmlFor="acct-ingest">Ingest key (for /tickets/new test)</Label>
-          <Input
-            id="acct-ingest"
-            type="password"
-            value={ingestKey}
-            onChange={(e) => {
-              setIngestKey(e.target.value);
-              localStorage.setItem("app_ingest_key", e.target.value);
-            }}
-            className="font-mono"
-          />
+            {user.username.slice(0, 2).toUpperCase()}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+            aria-label="Account settings"
+          >
+            <SettingsIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
+            <span className="truncate font-medium">{user.username}</span>
+          </button>
+        )}
+      </PopoverTrigger>
+      <PopoverContent className="w-56 space-y-2 p-2">
+        <div className="border-b border-border px-2 pb-2 pt-1">
+          <p className="truncate text-sm font-semibold text-foreground">
+            {user.username}
+          </p>
+          <p className="truncate font-mono text-xs text-muted-foreground">
+            {user.email}
+          </p>
         </div>
 
-        <div className="flex gap-2 border-t border-border pt-3">
-          <Button
-            variant="outline"
-            size="sm"
-            className="flex-1 gap-1"
+        <Link
+          to="/account"
+          onClick={() => setOpen(false)}
+          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-secondary"
+        >
+          <SettingsIcon className="size-3.5 text-muted-foreground" aria-hidden />
+          Profile &amp; security
+        </Link>
+
+        <div className="flex flex-col gap-1 border-t border-border pt-2">
+          <button
+            type="button"
             onClick={() => {
               setOpen(false);
               onLogout(false);
             }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-foreground transition-colors hover:bg-secondary"
           >
-            <LogOutIcon className="size-3.5" aria-hidden />
+            <LogOutIcon className="size-3.5 text-muted-foreground" aria-hidden />
             Sign out
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="flex-1 text-destructive hover:bg-alert-soft"
+          </button>
+          <button
+            type="button"
             onClick={() => {
               setOpen(false);
               onLogout(true);
             }}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-xs text-destructive transition-colors hover:bg-alert-soft"
           >
-            Sign out all
-          </Button>
+            Sign out all sessions
+          </button>
         </div>
       </PopoverContent>
     </Popover>

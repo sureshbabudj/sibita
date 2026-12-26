@@ -66,7 +66,8 @@ export function GlobalSearch({
             t.status_key,
             t.name,
             t.email,
-            t.message,
+            t.title,
+            t.description,
             t.priority,
           ].some((v) => v.toLowerCase().includes(q)),
         );
@@ -160,7 +161,7 @@ export function GlobalSearch({
                   key={t.id}
                   type="button"
                   onClick={() =>
-                    go(`/issues?q=${encodeURIComponent(t.message || t.name || String(t.id))}`)
+                    go(`/issues?q=${encodeURIComponent(t.title || t.description || t.name || String(t.id))}`)
                   }
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-ink-850"
                 >
@@ -169,7 +170,7 @@ export function GlobalSearch({
                     #{String(t.id).padStart(4, "0")}
                   </span>
                   <span className="min-w-0 flex-1 truncate text-ink-100">
-                    {t.message || t.name || "Untitled issue"}
+                    {t.title || t.description || t.name || "Untitled issue"}
                   </span>
                   <Badge variant="outline" className="text-[10px]">
                     {t.project_name}

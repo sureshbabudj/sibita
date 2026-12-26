@@ -365,6 +365,16 @@ pub async fn require_project_role(
     if user.is_superadmin {
         return Ok(());
     }
+    require_project_member_role(read_pool, user, project_id, min_role).await
+}
+
+/// Checks explicit `project_members` membership with no superadmin bypass.
+pub async fn require_project_member_role(
+    read_pool: &SqlitePool,
+    user: &AuthUser,
+    project_id: i64,
+    min_role: Role,
+) -> Result<(), AppError> {
     let row: Option<(String,)> =
         sqlx::query_as("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
             .bind(project_id)

@@ -262,9 +262,129 @@ pub struct Ticket {
     pub status_key: String,
     pub name: String,
     pub email: String,
-    pub message: String,
+    pub title: String,
+    pub description: String,
     pub priority: TicketPriority,
+    #[serde(default)]
+    pub assignee_id: Option<i64>,
+    #[serde(default)]
+    pub assignee_username: Option<String>,
+    #[serde(default)]
+    pub labels: String,
     pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct TicketComment {
+    pub id: i64,
+    pub ticket_id: i64,
+    pub user_id: Option<i64>,
+    pub username: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct TicketWorkLog {
+    pub id: i64,
+    pub ticket_id: i64,
+    pub user_id: Option<i64>,
+    pub username: String,
+    pub minutes: i64,
+    pub note: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct TicketAttachment {
+    pub id: i64,
+    pub ticket_id: i64,
+    pub user_id: Option<i64>,
+    pub username: String,
+    pub name: String,
+    pub url: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct TicketHistoryEntry {
+    pub id: i64,
+    pub ticket_id: i64,
+    pub user_id: Option<i64>,
+    pub username: String,
+    pub field: String,
+    pub old_value: String,
+    pub new_value: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+pub struct TicketAssignee {
+    pub id: i64,
+    pub username: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct TicketDetails {
+    pub comments: Vec<TicketComment>,
+    pub work_logs: Vec<TicketWorkLog>,
+    pub attachments: Vec<TicketAttachment>,
+    pub history: Vec<TicketHistoryEntry>,
+    pub assignees: Vec<TicketAssignee>,
+    pub votes_count: i64,
+    pub has_voted: bool,
+    pub watchers_count: i64,
+    pub is_watching: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCommentPayload {
+    pub body: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateWorkLogPayload {
+    pub minutes: i64,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateWorkLogPayload {
+    pub minutes: Option<i64>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateAttachmentPayload {
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VoteToggleResponse {
+    pub votes_count: i64,
+    pub has_voted: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WatchToggleResponse {
+    pub watchers_count: i64,
+    pub is_watching: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateTicketPayload {
+    pub project_id: i64,
+    pub kind_id: i64,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+    pub name: Option<String>,
+    pub email: Option<String>,
+    pub priority: Option<TicketPriority>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -276,7 +396,9 @@ pub struct IngestPayload {
     #[serde(default)]
     pub email: String,
     #[serde(default)]
-    pub message: String,
+    pub title: String,
+    #[serde(default, alias = "message")]
+    pub description: String,
     #[serde(default)]
     pub website: String, // Hidden honeypot field (must be empty)
 }
@@ -298,8 +420,40 @@ pub struct UpdatePayload {
     pub status_id: Option<i64>,
     pub name: Option<String>,
     pub email: Option<String>,
-    pub message: Option<String>,
+    pub title: Option<String>,
+    pub description: Option<String>,
     pub priority: Option<TicketPriority>,
+    pub assignee_id: Option<i64>,
+    #[serde(default)]
+    pub clear_assignee: bool,
+    pub labels: Option<String>,
+}
+
+pub fn clean_labels(raw: &str) -> String {
+    let mut seen = Vec::<String>::new();
+    for part in raw.split(',') {
+        let trimmed = trim_cap(part, 32);
+        if trimmed.is_empty() {
+            continue;
+        }
+        if !seen.iter().any(|s| s.eq_ignore_ascii_case(&trimmed)) {
+            seen.push(trimmed);
+            if seen.len() >= 10 {
+                break;
+            }
+        }
+    }
+    seen.join(",")
+}
+
+pub fn clean_http_url(raw: &str) -> Result<String, crate::error::AppError> {
+    let url = trim_cap(raw, 500);
+    if !url.starts_with("https://") && !url.starts_with("http://") {
+        return Err(crate::error::AppError::bad_request(
+            "attachment URL must start with https:// or http://",
+        ));
+    }
+    Ok(url)
 }
 
 pub fn trim_cap(s: &str, max_chars: usize) -> String {

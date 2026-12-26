@@ -1,8 +1,12 @@
 use crate::{
-    auth::{check_origin, require_auth, require_project_role, Role},
+    auth::{check_origin, require_auth, require_project_member_role, require_project_role, Role},
     db,
     error::AppError,
-    models::{trim_cap, ListParams, Ticket, TicketPriority, UpdatePayload},
+    models::{
+        clean_labels, trim_cap, CreateTicketPayload, ListParams, Ticket, TicketPriority,
+        UpdatePayload,
+    },
+    notifier::TicketNotification,
     AppState,
 };
 use axum::{
@@ -10,11 +14,39 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
-use sqlx::QueryBuilder;
+use sqlx::{FromRow, QueryBuilder};
 use std::sync::Arc;
 
 const DEFAULT_LIST_LIMIT: u32 = 500;
 const MAX_LIST_LIMIT: u32 = 500;
+
+const TICKET_SELECT: &str = "SELECT t.id, t.project_id, p.name AS project_name,
+        t.kind_id, k.name AS kind_name, k.key AS kind_key,
+        t.status_id, s.name AS status_name, s.key AS status_key,
+        t.name, t.email, t.title, t.description, t.priority,
+        t.assignee_id, u.username AS assignee_username,
+        t.labels, t.created_at, COALESCE(t.updated_at, t.created_at) AS updated_at
+ FROM tickets t
+ JOIN projects p ON p.id = t.project_id
+ JOIN kinds k ON k.id = t.kind_id
+ JOIN statuses s ON s.id = t.status_id
+ LEFT JOIN users u ON u.id = t.assignee_id";
+
+#[derive(FromRow)]
+struct CurrentTicketMeta {
+    project_id: i64,
+    project_name: String,
+    kind_id: i64,
+    kind_name: String,
+    status_id: i64,
+    status_name: String,
+    priority: String,
+    assignee_id: Option<i64>,
+    assignee_username: Option<String>,
+    labels: String,
+    title: String,
+    description: String,
+}
 
 pub async fn list_tickets(
     State(state): State<Arc<AppState>>,
@@ -27,17 +59,8 @@ pub async fn list_tickets(
         require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
     }
 
-    let mut qb = QueryBuilder::new(
-        "SELECT t.id, t.project_id, p.name AS project_name,
-                t.kind_id, k.name AS kind_name, k.key AS kind_key,
-                t.status_id, s.name AS status_name, s.key AS status_key,
-                t.name, t.email, t.message, t.priority, t.created_at
-         FROM tickets t
-         JOIN projects p ON p.id = t.project_id
-         JOIN kinds k ON k.id = t.kind_id
-         JOIN statuses s ON s.id = t.status_id
-         WHERE 1=1",
-    );
+    let mut qb = QueryBuilder::new(TICKET_SELECT);
+    qb.push(" WHERE 1=1");
 
     if let Some(project_id) = params.project_id {
         qb.push(" AND t.project_id = ").push_bind(project_id);
@@ -77,6 +100,85 @@ pub async fn list_tickets(
     Ok(Json(rows))
 }
 
+pub async fn get_ticket(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<Ticket>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+
+    let sql = format!("{TICKET_SELECT} WHERE t.id = ?");
+    let ticket = sqlx::query_as::<_, Ticket>(&sql)
+        .bind(id)
+        .fetch_optional(&state.read_db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+
+    require_project_role(&state.read_db, &user, ticket.project_id, Role::Viewer).await?;
+    Ok(Json(ticket))
+}
+
+pub async fn create_ticket(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<CreateTicketPayload>,
+) -> Result<(StatusCode, Json<Ticket>), AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    // Strictly require explicit owner/editor membership even for superadmins.
+    require_project_member_role(&state.read_db, &user, body.project_id, Role::Editor).await?;
+
+    let (project_name, kind_name) =
+        db::resolve_project_and_kind(&state.read_db, body.project_id, body.kind_id).await?;
+    let (status_id, status_name) =
+        db::default_status_for_project(&state.read_db, body.project_id).await?;
+
+    let name = trim_cap(body.name.as_deref().unwrap_or(&user.username), 100);
+    let email = trim_cap(body.email.as_deref().unwrap_or(&user.email), 150);
+    let title = trim_cap(&body.title, 160);
+    if title.is_empty() {
+        return Err(AppError::bad_request("title cannot be empty"));
+    }
+    let description = trim_cap(&body.description, 2000);
+    let priority = body.priority.unwrap_or(TicketPriority::Normal);
+
+    let id = sqlx::query(
+        "INSERT INTO tickets (project_id, kind_id, status_id, name, email, title, description, priority, priority_rank)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(body.project_id)
+    .bind(body.kind_id)
+    .bind(status_id)
+    .bind(&name)
+    .bind(&email)
+    .bind(&title)
+    .bind(&description)
+    .bind(priority)
+    .bind(priority.rank())
+    .execute(&state.write_db)
+    .await?
+    .last_insert_rowid();
+
+    state.notifier.enqueue(TicketNotification {
+        project: project_name,
+        kind: kind_name,
+        status: status_name,
+        priority,
+        name,
+        email,
+        title,
+        description,
+    });
+
+    let sql = format!("{TICKET_SELECT} WHERE t.id = ?");
+    let ticket = sqlx::query_as::<_, Ticket>(&sql)
+        .bind(id)
+        .fetch_one(&state.read_db)
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(ticket)))
+}
+
 pub async fn update_ticket(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -86,30 +188,82 @@ pub async fn update_ticket(
     check_origin(&headers, &state.allowed_origins)?;
     let user = require_auth(&state.read_db, &headers).await?;
 
-    let (cur_project_id, cur_kind_id, cur_status_id): (i64, i64, i64) =
-        sqlx::query_as("SELECT project_id, kind_id, status_id FROM tickets WHERE id = ?")
-            .bind(id)
-            .fetch_optional(&state.read_db)
-            .await?
-            .ok_or(AppError::NotFound)?;
+    let cur = sqlx::query_as::<_, CurrentTicketMeta>(
+        "SELECT t.project_id, p.name AS project_name,
+                t.kind_id, k.name AS kind_name,
+                t.status_id, s.name AS status_name,
+                t.priority, t.assignee_id, u.username AS assignee_username,
+                t.labels, t.title, t.description
+         FROM tickets t
+         JOIN projects p ON p.id = t.project_id
+         JOIN kinds k ON k.id = t.kind_id
+         JOIN statuses s ON s.id = t.status_id
+         LEFT JOIN users u ON u.id = t.assignee_id
+         WHERE t.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.read_db)
+    .await?
+    .ok_or(AppError::NotFound)?;
 
-    require_project_role(&state.read_db, &user, cur_project_id, Role::Editor).await?;
+    require_project_role(&state.read_db, &user, cur.project_id, Role::Editor).await?;
 
-    let next_project_id = body.project_id.unwrap_or(cur_project_id);
-    if next_project_id != cur_project_id {
+    let next_project_id = body.project_id.unwrap_or(cur.project_id);
+    if next_project_id != cur.project_id {
         require_project_role(&state.read_db, &user, next_project_id, Role::Editor).await?;
     }
 
-    let next_kind_id = body.kind_id.unwrap_or(cur_kind_id);
-    let next_status_id = body.status_id.unwrap_or(cur_status_id);
+    let next_kind_id = body.kind_id.unwrap_or(cur.kind_id);
+    let next_status_id = body.status_id.unwrap_or(cur.status_id);
+
+    let mut next_project_name = None::<String>;
+    let mut next_kind_name = None::<String>;
+    let mut next_status_name = None::<String>;
 
     if body.project_id.is_some() || body.kind_id.is_some() {
-        db::resolve_project_and_kind(&state.read_db, next_project_id, next_kind_id).await?;
+        let (pname, kname) =
+            db::resolve_project_and_kind(&state.read_db, next_project_id, next_kind_id).await?;
+        next_project_name = Some(pname);
+        next_kind_name = Some(kname);
     }
     if body.project_id.is_some() || body.status_id.is_some() {
-        db::resolve_project_status(&state.read_db, next_project_id, next_status_id).await?;
+        next_status_name =
+            Some(db::resolve_project_status(&state.read_db, next_project_id, next_status_id).await?);
     }
 
+    let (assignee_change, next_assignee_id, next_assignee_name) = if body.clear_assignee {
+        (true, None, None)
+    } else if let Some(aid) = body.assignee_id {
+        let row: Option<(String,)> = sqlx::query_as(
+            "SELECT u.username
+             FROM users u
+             JOIN project_members pm ON pm.user_id = u.id
+             WHERE u.id = ? AND u.is_active = 1 AND pm.project_id = ?",
+        )
+        .bind(aid)
+        .bind(next_project_id)
+        .fetch_optional(&state.read_db)
+        .await?;
+        let Some((uname,)) = row else {
+            return Err(AppError::bad_request(
+                "assignee must be an active member of the project",
+            ));
+        };
+        (true, Some(aid), Some(uname))
+    } else {
+        (false, cur.assignee_id, cur.assignee_username.clone())
+    };
+
+    let cleaned_labels = body.labels.as_deref().map(clean_labels);
+    let cleaned_title = body.title.as_deref().map(|s| trim_cap(s, 160));
+    if let Some(ref t) = cleaned_title {
+        if t.is_empty() {
+            return Err(AppError::bad_request("title cannot be empty"));
+        }
+    }
+    let cleaned_description = body.description.as_deref().map(|s| trim_cap(s, 2000));
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let res = sqlx::query(
         "UPDATE tickets SET
             project_id = COALESCE(?, project_id),
@@ -117,9 +271,13 @@ pub async fn update_ticket(
             status_id = COALESCE(?, status_id),
             name = COALESCE(?, name),
             email = COALESCE(?, email),
-            message = COALESCE(?, message),
+            title = COALESCE(?, title),
+            description = COALESCE(?, description),
             priority = COALESCE(?, priority),
-            priority_rank = COALESCE(?, priority_rank)
+            priority_rank = COALESCE(?, priority_rank),
+            assignee_id = CASE WHEN ? THEN ? ELSE assignee_id END,
+            labels = COALESCE(?, labels),
+            updated_at = datetime('now')
          WHERE id = ?",
     )
     .bind(body.project_id)
@@ -127,16 +285,84 @@ pub async fn update_ticket(
     .bind(body.status_id)
     .bind(body.name.map(|s| trim_cap(&s, 100)))
     .bind(body.email.map(|s| trim_cap(&s, 150)))
-    .bind(body.message.map(|s| trim_cap(&s, 1500)))
+    .bind(cleaned_title.as_deref())
+    .bind(cleaned_description.as_deref())
     .bind(body.priority)
     .bind(body.priority.map(TicketPriority::rank))
+    .bind(i64::from(assignee_change))
+    .bind(next_assignee_id)
+    .bind(cleaned_labels.as_deref())
     .bind(id)
-    .execute(&state.write_db)
+    .execute(&mut *tx)
     .await?;
 
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+
+    let mut changes: Vec<(&str, String, String)> = Vec::new();
+    if let Some(pname) = next_project_name {
+        if next_project_id != cur.project_id {
+            changes.push(("project", cur.project_name.clone(), pname));
+        }
+    }
+    if let Some(kname) = next_kind_name {
+        if next_kind_id != cur.kind_id {
+            changes.push(("kind", cur.kind_name.clone(), kname));
+        }
+    }
+    if let Some(sname) = next_status_name {
+        if next_status_id != cur.status_id {
+            changes.push(("status", cur.status_name.clone(), sname));
+        }
+    }
+    if let Some(p) = body.priority {
+        if p.as_str() != cur.priority {
+            changes.push(("priority", cur.priority.clone(), p.as_str().to_string()));
+        }
+    }
+    if assignee_change && next_assignee_id != cur.assignee_id {
+        changes.push((
+            "assignee",
+            cur.assignee_username.unwrap_or_else(|| "Unassigned".into()),
+            next_assignee_name.unwrap_or_else(|| "Unassigned".into()),
+        ));
+    }
+    if let Some(ref lbl) = cleaned_labels {
+        if *lbl != cur.labels {
+            changes.push((
+                "labels",
+                if cur.labels.is_empty() { "None".into() } else { cur.labels.clone() },
+                if lbl.is_empty() { "None".into() } else { lbl.clone() },
+            ));
+        }
+    }
+    if let Some(ref ttl) = cleaned_title {
+        if *ttl != cur.title {
+            changes.push(("title", cur.title.clone(), ttl.clone()));
+        }
+    }
+    if let Some(ref desc) = cleaned_description {
+        if *desc != cur.description {
+            changes.push(("description", "Updated".into(), "Edited".into()));
+        }
+    }
+
+    for (field, old_val, new_val) in changes {
+        sqlx::query(
+            "INSERT INTO ticket_history (ticket_id, user_id, field, old_value, new_value)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(user.id)
+        .bind(field)
+        .bind(old_val)
+        .bind(new_val)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
     Ok(StatusCode::OK)
 }
 
@@ -148,26 +374,16 @@ pub async fn delete_ticket(
     check_origin(&headers, &state.allowed_origins)?;
     let user = require_auth(&state.read_db, &headers).await?;
 
-    let row: Option<(i64, String)> = sqlx::query_as(
-        "SELECT t.project_id, s.key
-         FROM tickets t
-         JOIN statuses s ON s.id = t.status_id
-         WHERE t.id = ?",
-    )
-    .bind(id)
-    .fetch_optional(&state.read_db)
-    .await?;
-    let Some((project_id, status_key)) = row else {
+    let row: Option<(i64,)> = sqlx::query_as("SELECT project_id FROM tickets WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&state.read_db)
+        .await?;
+    let Some((project_id,)) = row else {
         return Err(AppError::NotFound);
     };
 
+    // Only project owners (or superadmin) can delete tickets; owners may delete regardless of status.
     require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
-
-    if !status_key.eq_ignore_ascii_case("done") {
-        return Err(AppError::conflict(
-            "cannot delete ticket unless its status is Done",
-        ));
-    }
 
     let mut tx = db::begin_immediate(&state.write_db).await?;
     let res = sqlx::query("DELETE FROM tickets WHERE id = ?")

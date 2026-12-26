@@ -317,37 +317,14 @@ async fn unified_statuses_and_dependency_guards() {
     assert_eq!(
         post_ingest(
             &env.app,
-            json!({ "project_id": ft_id, "kind_id": bug_id, "message": "crash" }),
+            json!({ "project_id": ft_id, "kind_id": bug_id, "title": "crash", "description": "crash" }),
             1,
         )
         .await
         .status(),
         StatusCode::CREATED
     );
-    assert_eq!(
-        send_admin(
-            &env.app,
-            &env.admin_cookie,
-            Method::DELETE,
-            "/api/tickets/1",
-            None
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-    assert_eq!(
-        send_admin(
-            &env.app,
-            &env.admin_cookie,
-            Method::PATCH,
-            "/api/tickets/1",
-            Some(json!({ "status_id": done_id })),
-        )
-        .await
-        .status(),
-        StatusCode::OK
-    );
+    // Project owner (admin) can delete an issue regardless of status.
     assert_eq!(
         send_admin(
             &env.app,
@@ -440,7 +417,7 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
     assert_eq!(
         post_ingest(
             &env.app,
-            json!({ "project_id": p1, "kind_id": bug_id, "message": "alpha bug" }),
+            json!({ "project_id": p1, "kind_id": bug_id, "title": "alpha bug" }),
             2
         )
         .await
@@ -450,7 +427,7 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
     assert_eq!(
         post_ingest(
             &env.app,
-            json!({ "project_id": p2, "kind_id": bug_id, "message": "beta bug" }),
+            json!({ "project_id": p2, "kind_id": bug_id, "title": "beta bug" }),
             3
         )
         .await
@@ -534,6 +511,45 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
     .await;
     assert_eq!(alice_tickets.as_array().unwrap().len(), 1);
     assert_eq!(alice_tickets[0]["project_name"], "Alpha");
+
+    // Directly assign Alice to Beta as viewer; duplicate assignment -> 409; she now sees both projects.
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/projects/{p2}/members"),
+            Some(json!({ "email": "alice@example.com", "role": "viewer" })),
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/projects/{p2}/members"),
+            Some(json!({ "email": "alice@example.com", "role": "editor" })),
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    let alice_tickets_both = read_json(
+        send(
+            &env.app,
+            Method::GET,
+            "/api/tickets",
+            Some(&alice_cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(alice_tickets_both.as_array().unwrap().len(), 2);
 
     // Disable Alice -> mandatorily deletes sessions; re-enabling does NOT revive old cookie!
     let alice_id = read_json(
@@ -651,6 +667,35 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
         .status(),
         StatusCode::CONFLICT
     );
+
+    // Superadmin (Alice) who is NOT owner/editor of Beta cannot create a ticket via POST /api/tickets -> 403.
+    let alice_cookie_2 = login_cookie(&env.app, "alice@example.com", "alice-password-123", 5).await;
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &alice_cookie_2,
+            Method::POST,
+            "/api/tickets",
+            Some(json!({ "project_id": p2, "kind_id": bug_id, "title": "blocked" })),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    // Owner of Alpha CAN create a ticket directly; name & email default to the signed-in user.
+    let created_ticket = read_json(
+        send_admin(
+            &env.app,
+            &alice_cookie_2,
+            Method::POST,
+            "/api/tickets",
+            Some(json!({ "project_id": p1, "kind_id": bug_id, "title": "allowed" })),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(created_ticket["name"], "alice");
+    assert_eq!(created_ticket["email"], "alice@example.com");
 
     // Denied audit events persisted AFTER rollback!
     let audit =

@@ -59,9 +59,12 @@ export function TicketRow({
         )}
       </div>
 
-      {ticket.message && (
-        <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-300">
-          {ticket.message}
+      {ticket.title && (
+        <p className="mt-1.5 text-sm font-medium text-ink-100">{ticket.title}</p>
+      )}
+      {ticket.description && (
+        <p className="mt-1 max-w-3xl text-sm leading-relaxed text-ink-300">
+          {ticket.description}
         </p>
       )}
 

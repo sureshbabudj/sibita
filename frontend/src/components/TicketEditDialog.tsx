@@ -89,7 +89,8 @@ export function TicketEditDialog({
       status_id: draft.status_id,
       name: draft.name,
       email: draft.email,
-      message: draft.message,
+      title: draft.title,
+      description: draft.description,
       priority: draft.priority,
     });
     onOpenChange(false);
@@ -179,12 +180,12 @@ export function TicketEditDialog({
               />
             </Field>
           </div>
-          <Field label="Message" htmlFor="edit-message">
+          <Field label="Description" htmlFor="edit-description">
             <Textarea
-              id="edit-message"
+              id="edit-description"
               rows={4}
-              value={draft.message}
-              onChange={(e) => setDraft({ ...draft, message: e.target.value })}
+              value={draft.description}
+              onChange={(e) => setDraft({ ...draft, description: e.target.value })}
             />
           </Field>
           <div className="flex justify-end gap-2">

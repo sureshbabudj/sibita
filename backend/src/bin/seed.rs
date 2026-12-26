@@ -298,21 +298,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (reporter_name, email) = REPORTERS[rng.next_usize(REPORTERS.len())];
             let topic = TOPICS[i % TOPICS.len()];
             let label = kind_key.replace('_', " ");
-            let message = format!("[{}] {} #{}: {topic}.", proj.name, label, i + 1);
+            let title = format!("[{}] {} #{}", proj.name, label, i + 1);
+            let description = format!("Details for **{}**: {topic}.", label);
             let hours_ago = 1 + rng.next_usize(24 * 45) as i64;
             let offset = format!("-{hours_ago} hours");
 
             sqlx::query(
                 "INSERT INTO tickets
-                    (project_id, kind_id, status_id, name, email, message, priority, priority_rank, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))",
+                    (project_id, kind_id, status_id, name, email, title, description, priority, priority_rank, created_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', ?))",
             )
             .bind(project_id)
             .bind(kind_id)
             .bind(status_id)
             .bind(reporter_name)
             .bind(email)
-            .bind(message)
+            .bind(title)
+            .bind(description)
             .bind(priority)
             .bind(priority.rank())
             .bind(offset)

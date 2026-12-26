@@ -16,7 +16,8 @@ const ticket: Ticket = {
   status_key: "new",
   name: "Ada Lovelace",
   email: "ada@example.com",
-  message: "Crash on launch after the latest update.",
+  title: "Crash on launch",
+  description: "Crash on launch after the latest update.",
   priority: "high",
   created_at: "2026-03-05 08:07:09",
 };

@@ -1,9 +1,9 @@
 use crate::{
     audit::{self, AuditEntry, AuditOutcome},
     auth::{
-        self, build_session_cookie, canonical_email, check_origin, clear_session_cookie, client_ip,
-        generate_token, hash_password, hash_token, request_id, require_auth, unix_now,
-        validate_password, verify_password, SESSION_TTL_SECS,
+        self, build_session_cookie, canonical_email, check_origin, clean_username,
+        clear_session_cookie, client_ip, generate_token, hash_password, hash_token, request_id,
+        require_auth, unix_now, validate_password, verify_password, SESSION_TTL_SECS,
     },
     db,
     error::AppError,
@@ -28,6 +28,17 @@ pub struct LoginPayload {
 pub struct ChangePasswordPayload {
     pub current_password: String,
     pub new_password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMePayload {
+    pub username: Option<String>,
+    pub email: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DeleteMePayload {
+    pub current_password: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -280,6 +291,174 @@ pub async fn me(
         })
         .into_response(),
     ))
+}
+
+pub async fn update_me(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<UpdateMePayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    let req_id = request_id(&headers);
+
+    let next_email = body.email.as_deref().map(canonical_email).transpose()?;
+    let next_username = body.username.as_deref().map(clean_username).transpose()?;
+    if next_email.is_none() && next_username.is_none() {
+        return Err(AppError::bad_request("provide username or email to update"));
+    }
+
+    let email = next_email.unwrap_or_else(|| user.email.clone());
+    let username = next_username.unwrap_or_else(|| user.username.clone());
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    sqlx::query("UPDATE users SET email = ?, username = ? WHERE id = ?")
+        .bind(&email)
+        .bind(&username)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user.id),
+            target_user_id: Some(user.id),
+            project_id: None,
+            action: "account.update",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({
+                "email_changed": body.email.is_some(),
+                "username_changed": body.username.is_some(),
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let memberships = fetch_memberships(&state.read_db, user.id).await?;
+    Ok(no_store_json(
+        StatusCode::OK,
+        Json(MeResponse {
+            id: user.id,
+            email,
+            username,
+            is_superadmin: user.is_superadmin,
+            memberships,
+        })
+        .into_response(),
+    ))
+}
+
+pub async fn delete_me(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<DeleteMePayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    let req_id = request_id(&headers);
+
+    let (current_hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.read_db)
+        .await?;
+
+    let ok = verify_password(
+        Arc::clone(&state.password_hash_limit),
+        body.current_password,
+        current_hash,
+    )
+    .await?;
+    if !ok {
+        audit::record_denied(
+            &state.write_db,
+            AuditEntry {
+                actor_user_id: Some(user.id),
+                target_user_id: Some(user.id),
+                project_id: None,
+                action: "account.delete",
+                outcome: AuditOutcome::Denied,
+                request_id: Some(&req_id),
+                detail: Some(serde_json::json!({ "reason": "wrong_current_password" })),
+            },
+        )
+        .await;
+        return Err(AppError::Unauthorized);
+    }
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    if user.is_superadmin {
+        if let Err(err) = db::check_not_last_active_superadmin(&mut *tx, user.id).await {
+            drop(tx);
+            audit::record_denied(
+                &state.write_db,
+                AuditEntry {
+                    actor_user_id: Some(user.id),
+                    target_user_id: Some(user.id),
+                    project_id: None,
+                    action: "account.delete",
+                    outcome: AuditOutcome::Denied,
+                    request_id: Some(&req_id),
+                    detail: Some(serde_json::json!({ "reason": "last_active_superadmin" })),
+                },
+            )
+            .await;
+            return Err(err);
+        }
+    }
+
+    if let Err(err) = db::check_user_not_last_active_owner(&mut tx, user.id).await {
+        drop(tx);
+        audit::record_denied(
+            &state.write_db,
+            AuditEntry {
+                actor_user_id: Some(user.id),
+                target_user_id: Some(user.id),
+                project_id: None,
+                action: "account.delete",
+                outcome: AuditOutcome::Denied,
+                request_id: Some(&req_id),
+                detail: Some(serde_json::json!({ "reason": "last_active_owner" })),
+            },
+        )
+        .await;
+        return Err(err);
+    }
+
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user.id),
+            target_user_id: Some(user.id),
+            project_id: None,
+            action: "account.delete",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_session_cookie(state.cookie_secure),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
 }
 
 pub async fn change_password(

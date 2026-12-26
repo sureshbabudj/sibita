@@ -29,6 +29,12 @@ pub struct ProjectMemberView {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AddMemberPayload {
+    pub email: String,
+    pub role: Role,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct UpdateMemberRolePayload {
     pub role: Role,
 }
@@ -468,6 +474,87 @@ pub async fn list_project_members(
                 },
             )
             .collect(),
+    ))
+}
+
+pub async fn add_project_member(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<i64>,
+    Json(body): Json<AddMemberPayload>,
+) -> Result<(StatusCode, Json<ProjectMemberView>), AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let actor = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &actor, project_id, Role::Owner).await?;
+    let req_id = request_id(&headers);
+    let email = crate::auth::canonical_email(&body.email)?;
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let project_exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
+        .bind(project_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if project_exists.is_none() {
+        return Err(AppError::NotFound);
+    }
+
+    let target: Option<(i64, String, String, i64)> =
+        sqlx::query_as("SELECT id, email, username, is_active FROM users WHERE email = ?")
+            .bind(&email)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((target_id, target_email, target_username, is_active)) = target else {
+        return Err(AppError::NotFound);
+    };
+    if is_active != 1 {
+        return Err(AppError::conflict(
+            "cannot assign a disabled user to a project",
+        ));
+    }
+
+    let existing: Option<(String,)> =
+        sqlx::query_as("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
+            .bind(project_id)
+            .bind(target_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if existing.is_some() {
+        return Err(AppError::conflict(
+            "user is already a member of this project",
+        ));
+    }
+
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, ?)")
+        .bind(project_id)
+        .bind(target_id)
+        .bind(body.role.as_str())
+        .execute(&mut *tx)
+        .await?;
+
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(actor.id),
+            target_user_id: Some(target_id),
+            project_id: Some(project_id),
+            action: "member.add",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({ "role": body.role.as_str() })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(ProjectMemberView {
+            user_id: target_id,
+            email: target_email,
+            username: target_username,
+            is_active: true,
+            role: body.role.as_str().into(),
+        }),
     ))
 }
 

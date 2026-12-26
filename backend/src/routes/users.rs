@@ -1,6 +1,9 @@
 use crate::{
     audit::{self, AuditEntry, AuditOutcome},
-    auth::{check_origin, request_id, require_auth, require_superadmin},
+    auth::{
+        canonical_email, check_origin, clean_username, request_id, require_auth,
+        require_superadmin,
+    },
     db,
     error::AppError,
     AppState,
@@ -35,6 +38,12 @@ pub struct UserView {
 #[derive(Debug, Deserialize)]
 pub struct SetSuperadminPayload {
     pub is_superadmin: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateUserPayload {
+    pub username: Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -232,6 +241,64 @@ pub async fn enable_user(
             outcome: AuditOutcome::Allowed,
             request_id: Some(&req_id),
             detail: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn update_user(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(target_id): Path<i64>,
+    Json(body): Json<UpdateUserPayload>,
+) -> Result<StatusCode, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let actor = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&actor)?;
+    let req_id = request_id(&headers);
+
+    let next_email = body.email.as_deref().map(canonical_email).transpose()?;
+    let next_username = body.username.as_deref().map(clean_username).transpose()?;
+    if next_email.is_none() && next_username.is_none() {
+        return Err(AppError::bad_request("provide username or email to update"));
+    }
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let current: Option<(String, String)> =
+        sqlx::query_as("SELECT email, username FROM users WHERE id = ?")
+            .bind(target_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((cur_email, cur_username)) = current else {
+        return Err(AppError::NotFound);
+    };
+
+    let email = next_email.unwrap_or(cur_email);
+    let username = next_username.unwrap_or(cur_username);
+
+    sqlx::query("UPDATE users SET email = ?, username = ? WHERE id = ?")
+        .bind(&email)
+        .bind(&username)
+        .bind(target_id)
+        .execute(&mut *tx)
+        .await?;
+
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(actor.id),
+            target_user_id: Some(target_id),
+            project_id: None,
+            action: "user.update",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({
+                "email_changed": body.email.is_some(),
+                "username_changed": body.username.is_some(),
+            })),
         },
     )
     .await?;

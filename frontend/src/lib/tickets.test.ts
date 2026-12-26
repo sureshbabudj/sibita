@@ -14,7 +14,8 @@ const base: Ticket = {
   status_key: "new",
   name: "Ada",
   email: "",
-  message: "",
+  title: "Sample issue",
+  description: "",
   priority: "normal",
   created_at: "2026-03-05 08:07:09",
 };

@@ -15,7 +15,11 @@ import type {
   ProjectStatusInput,
   StatusRecord,
   Ticket,
+  TicketAttachment,
+  TicketComment,
+  TicketDetails,
   TicketPatch,
+  TicketWorkLog,
   UserView,
 } from "@/types";
 
@@ -55,6 +59,22 @@ export const api = {
   // --- Auth ---
   me(): Promise<AuthUser> {
     return request<AuthUser>("/api/auth/me");
+  },
+
+  updateMe(patch: { username?: string; email?: string }): Promise<AuthUser> {
+    return request<AuthUser>("/api/auth/me", {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify(patch),
+    });
+  },
+
+  deleteMe(currentPassword: string): Promise<void> {
+    return request<void>("/api/auth/me", {
+      method: "DELETE",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ current_password: currentPassword }),
+    });
   },
 
   login(email: string, password: string): Promise<AuthUser> {
@@ -105,6 +125,14 @@ export const api = {
     });
   },
 
+  updateUser(id: number, patch: { username?: string; email?: string }): Promise<void> {
+    return request<void>(`/api/users/${id}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify(patch),
+    });
+  },
+
   deleteUser(id: number): Promise<void> {
     return request<void>(`/api/users/${id}`, { method: "DELETE" });
   },
@@ -116,6 +144,17 @@ export const api = {
   // --- Members & Invitations ---
   listProjectMembers(projectId: number): Promise<ProjectMember[]> {
     return request<ProjectMember[]>(`/api/projects/${projectId}/members`);
+  },
+
+  addProjectMember(
+    projectId: number,
+    payload: { email: string; role: ProjectRole },
+  ): Promise<ProjectMember> {
+    return request<ProjectMember>(`/api/projects/${projectId}/members`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
   },
 
   updateProjectMemberRole(
@@ -188,6 +227,103 @@ export const api = {
     if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
     if (params.status_id != null) q.set("status_id", String(params.status_id));
     return request<Ticket[]>(`/api/tickets?${q}`);
+  },
+
+  getTicket(id: number): Promise<Ticket> {
+    return request<Ticket>(`/api/tickets/${id}`);
+  },
+
+  getTicketDetails(id: number): Promise<TicketDetails> {
+    return request<TicketDetails>(`/api/tickets/${id}/details`);
+  },
+
+  createComment(id: number, body: string): Promise<TicketComment> {
+    return request<TicketComment>(`/api/tickets/${id}/comments`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  updateComment(id: number, commentId: number, body: string): Promise<TicketComment> {
+    return request<TicketComment>(`/api/tickets/${id}/comments/${commentId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ body }),
+    });
+  },
+
+  deleteComment(id: number, commentId: number): Promise<void> {
+    return request<void>(`/api/tickets/${id}/comments/${commentId}`, {
+      method: "DELETE",
+    });
+  },
+
+  createWorkLog(id: number, payload: { minutes: number; note: string }): Promise<TicketWorkLog> {
+    return request<TicketWorkLog>(`/api/tickets/${id}/work-logs`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateWorkLog(
+    id: number,
+    logId: number,
+    payload: { minutes?: number; note?: string },
+  ): Promise<TicketWorkLog> {
+    return request<TicketWorkLog>(`/api/tickets/${id}/work-logs/${logId}`, {
+      method: "PATCH",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteWorkLog(id: number, logId: number): Promise<void> {
+    return request<void>(`/api/tickets/${id}/work-logs/${logId}`, {
+      method: "DELETE",
+    });
+  },
+
+  createAttachment(
+    id: number,
+    payload: { name: string; url: string },
+  ): Promise<TicketAttachment> {
+    return request<TicketAttachment>(`/api/tickets/${id}/attachments`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteAttachment(id: number, attId: number): Promise<void> {
+    return request<void>(`/api/tickets/${id}/attachments/${attId}`, {
+      method: "DELETE",
+    });
+  },
+
+  toggleVote(id: number): Promise<{ votes_count: number; has_voted: boolean }> {
+    return request(`/api/tickets/${id}/vote`, { method: "POST" });
+  },
+
+  toggleWatch(id: number): Promise<{ watchers_count: number; is_watching: boolean }> {
+    return request(`/api/tickets/${id}/watch`, { method: "POST" });
+  },
+
+  createTicket(payload: {
+    project_id: number;
+    kind_id: number;
+    title: string;
+    description?: string;
+    name?: string;
+    email?: string;
+    priority?: string;
+  }): Promise<Ticket> {
+    return request<Ticket>("/api/tickets", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(payload),
+    });
   },
 
   updateTicket(id: number, patch: TicketPatch): Promise<unknown> {

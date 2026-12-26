@@ -133,9 +133,71 @@ export interface Ticket {
   status_key: string;
   name: string;
   email: string;
-  message: string;
+  title: string;
+  description: string;
   priority: TicketPriority | string;
+  assignee_id?: number | null;
+  assignee_username?: string | null;
+  labels?: string;
   created_at: string;
+  updated_at?: string;
+}
+
+export interface TicketComment {
+  id: number;
+  ticket_id: number;
+  user_id: number | null;
+  username: string;
+  body: string;
+  created_at: string;
+}
+
+export interface TicketWorkLog {
+  id: number;
+  ticket_id: number;
+  user_id: number | null;
+  username: string;
+  minutes: number;
+  note: string;
+  created_at: string;
+}
+
+export interface TicketAttachment {
+  id: number;
+  ticket_id: number;
+  user_id: number | null;
+  username: string;
+  name: string;
+  url: string;
+  created_at: string;
+}
+
+export interface TicketHistoryEntry {
+  id: number;
+  ticket_id: number;
+  user_id: number | null;
+  username: string;
+  field: string;
+  old_value: string;
+  new_value: string;
+  created_at: string;
+}
+
+export interface TicketAssignee {
+  id: number;
+  username: string;
+}
+
+export interface TicketDetails {
+  comments: TicketComment[];
+  work_logs: TicketWorkLog[];
+  attachments: TicketAttachment[];
+  history: TicketHistoryEntry[];
+  assignees: TicketAssignee[];
+  votes_count: number;
+  has_voted: boolean;
+  watchers_count: number;
+  is_watching: boolean;
 }
 
 export type TicketPriority = "low" | "normal" | "high";
@@ -148,8 +210,12 @@ export interface TicketPatch {
   status_id?: number;
   name?: string;
   email?: string;
-  message?: string;
+  title?: string;
+  description?: string;
   priority?: string;
+  assignee_id?: number;
+  clear_assignee?: boolean;
+  labels?: string;
 }
 
 export interface IngestPayload {
@@ -157,7 +223,8 @@ export interface IngestPayload {
   kind_id: number;
   name: string;
   email: string;
-  message: string;
+  title?: string;
+  description?: string;
   website: "";
 }
 

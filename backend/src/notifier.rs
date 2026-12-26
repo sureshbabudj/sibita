@@ -14,7 +14,8 @@ pub struct TicketNotification {
     pub priority: TicketPriority,
     pub name: String,
     pub email: String,
-    pub message: String,
+    pub title: String,
+    pub description: String,
 }
 
 #[derive(Clone)]
@@ -74,8 +75,13 @@ impl Notifier {
 }
 
 pub fn format_discord_message(n: &TicketNotification) -> String {
+    let body = if n.description.trim().is_empty() {
+        String::new()
+    } else {
+        format!("\n{}", n.description)
+    };
     let content = format!(
-        "**[{}]** `{}` ({} / {})\n**From:** {} ({})\n{}",
+        "**[{}]** `{}` ({} / {})\n**From:** {} ({})\n**{}**{}",
         n.project,
         n.kind,
         n.status,
@@ -90,7 +96,8 @@ pub fn format_discord_message(n: &TicketNotification) -> String {
         } else {
             &n.email
         },
-        n.message
+        n.title,
+        body
     );
     if content.chars().count() <= DISCORD_CONTENT_LIMIT {
         return content;
@@ -113,7 +120,8 @@ mod tests {
             priority: TicketPriority::Normal,
             name: "Ada".into(),
             email: "ada@example.com".into(),
-            message: "é".repeat(2500),
+            title: "Long description".into(),
+            description: "é".repeat(2500),
         };
         let out = format_discord_message(&n);
         assert_eq!(out.chars().count(), DISCORD_CONTENT_LIMIT);
