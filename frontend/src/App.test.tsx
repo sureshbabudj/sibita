@@ -2,7 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { KindRecord, ProjectRecord, StatusRecord, Ticket } from "@/types";
+import type { AuthUser, KindRecord, ProjectRecord, StatusRecord, Ticket } from "@/types";
+
+const adminUser: AuthUser = {
+  id: 1,
+  email: "admin@example.com",
+  username: "admin",
+  is_superadmin: true,
+  memberships: [{ project_id: 1, project_name: "FitTrack", role: "owner" }],
+};
 
 const globalStatuses: StatusRecord[] = [
   { id: 1, project_id: null, name: "New", key: "new", default_weight: 0, scope: "global" },
@@ -129,16 +137,38 @@ const tickets: Ticket[] = [
   },
 ];
 
-function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
+function mockFetch({
+  authed = true,
+  loginStatus = 200,
+}: {
+  authed?: boolean;
+  loginStatus?: number;
+} = {}) {
   const fn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input), "http://localhost");
     const method = init?.method ?? "GET";
 
-    if (status !== 200) {
-      return new Response(JSON.stringify({ error: "unauthorized" }), {
-        status,
-        headers: { "Content-Type": "application/json" },
-      });
+    if (url.pathname === "/api/auth/me" && method === "GET") {
+      return authed
+        ? new Response(JSON.stringify(adminUser), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        : new Response(JSON.stringify({ error: "unauthorized" }), {
+            status: 401,
+            headers: { "Content-Type": "application/json" },
+          });
+    }
+    if (url.pathname === "/api/auth/login" && method === "POST") {
+      return loginStatus === 200
+        ? new Response(JSON.stringify(adminUser), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        : new Response(JSON.stringify({ error: "unauthorized" }), {
+            status: loginStatus,
+            headers: { "Content-Type": "application/json" },
+          });
     }
     if (url.pathname === "/api/statuses" && method === "GET") {
       return new Response(JSON.stringify(globalStatuses), {
@@ -173,7 +203,7 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
       });
     }
     const params = url.searchParams;
-    const filtered = ticketBody.filter(
+    const filtered = tickets.filter(
       (t) =>
         (!params.get("project_id") ||
           String(t.project_id) === params.get("project_id")) &&
@@ -198,17 +228,15 @@ afterEach(() => {
 });
 
 describe("App workspace", () => {
-  it("gates the workspace until the admin secret is saved, then renders dynamic swimlanes", async () => {
-    const fetchMock = mockFetch(200);
+  it("gates the workspace until login succeeds, then renders dynamic swimlanes", async () => {
+    mockFetch({ authed: false, loginStatus: 200 });
     const user = userEvent.setup();
     render(<App initialEntries={["/tickets"]} />);
 
-    const unlock = screen.getByRole("button", { name: /unlock board/i });
-    expect(unlock).toBeDisabled();
-    expect(fetchMock).not.toHaveBeenCalled();
-
-    await user.type(screen.getByLabelText(/admin secret/i), "test-secret");
-    await user.click(unlock);
+    const emailInput = await screen.findByLabelText(/email/i);
+    await user.type(emailInput, "admin@example.com");
+    await user.type(screen.getByLabelText(/password/i), "correct-horse-battery");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     const board = await screen.findByTestId("kanban-board");
     const newCol = within(board).getByRole("region", { name: "New" });
@@ -221,11 +249,11 @@ describe("App workspace", () => {
 
     const nav = screen.getByRole("navigation", { name: "Primary" });
     expect(within(nav).getByRole("link", { name: /^statuses/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^team & access/i })).toBeInTheDocument();
   });
 
   it("toggles between light and dark theme and collapses/expands the sidebar", async () => {
-    localStorage.setItem("admin_secret", "test-secret");
-    mockFetch(200);
+    mockFetch();
     const user = userEvent.setup();
     render(<App initialEntries={["/tickets"]} />);
 
@@ -241,20 +269,16 @@ describe("App workspace", () => {
   });
 
   it("detects duplicate status weights live and blocks saving until resolved", async () => {
-    localStorage.setItem("admin_secret", "test-secret");
-    const fetchMock = mockFetch(200);
+    const fetchMock = mockFetch();
     const user = userEvent.setup();
     render(<App initialEntries={["/projects/new"]} />);
 
-    // Step 1: Identity
     await user.type(await screen.findByLabelText(/project name/i), "WorkflowProject");
     await user.click(screen.getByRole("button", { name: /^next$/i }));
 
-    // Step 2: Select 1 global kind (label "Bug" + key "bug")
     await user.click(screen.getByRole("checkbox", { name: /bug/i }));
     await user.click(screen.getByRole("button", { name: /^next$/i }));
 
-    // Step 3: Enable Review (default_weight = 1 collides with In Progress = 1)
     const nextBtn = screen.getByRole("button", { name: /^next$/i });
     expect(nextBtn).toBeEnabled();
     await user.click(screen.getByRole("checkbox", { name: /enable review/i }));
@@ -266,7 +290,6 @@ describe("App workspace", () => {
     ).toBeInTheDocument();
     expect(nextBtn).toBeDisabled();
 
-    // Fix Review's weight to 2 -> conflict disappears and Next enables
     const reviewWeight = screen.getByLabelText("Weight for Review");
     await user.clear(reviewWeight);
     await user.type(reviewWeight, "2");
@@ -298,9 +321,8 @@ describe("App workspace", () => {
     });
   });
 
-  it("supports global search and All Issues text filtering", async () => {
-    localStorage.setItem("admin_secret", "test-secret");
-    mockFetch(200);
+  it("supports All Issues text filtering", async () => {
+    mockFetch();
     const user = userEvent.setup();
     render(<App initialEntries={["/issues"]} />);
 
@@ -310,11 +332,15 @@ describe("App workspace", () => {
     expect(screen.getByText("Love the meal plans")).toBeInTheDocument();
   });
 
-  it("shows the rejected-secret notice when the API answers 401", async () => {
-    localStorage.setItem("admin_secret", "wrong");
-    mockFetch(401);
+  it("shows a uniform error on failed login", async () => {
+    mockFetch({ authed: false, loginStatus: 401 });
+    const user = userEvent.setup();
     render(<App initialEntries={["/tickets"]} />);
 
-    expect(await screen.findByText(/that secret was rejected/i)).toBeInTheDocument();
+    await user.type(await screen.findByLabelText(/email/i), "wrong@example.com");
+    await user.type(screen.getByLabelText(/password/i), "bad-password");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+
+    expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
   });
 });

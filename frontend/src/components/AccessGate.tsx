@@ -2,70 +2,101 @@ import { useState } from "react";
 import { KeyRoundIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { ApiError, api } from "@/lib/api";
+import type { AuthUser } from "@/types";
 
-/**
- * Login gate. Reuses the incumbent localStorage mechanism verbatim
- * (interim auth — the owner plans to redesign it).
- */
 export function AccessGate({
-  onUnlock,
+  onAuthenticated,
   notice,
 }: {
-  onUnlock: (secret: string) => void;
+  onAuthenticated: (user: AuthUser) => void;
   notice?: string;
 }) {
-  const [value, setValue] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(notice ?? "");
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (value.trim()) onUnlock(value.trim());
+    if (!email.trim() || !password) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      const user = await api.login(email.trim(), password);
+      onAuthenticated(user);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        setError("Invalid email or password.");
+      } else if (err instanceof ApiError && err.status === 429) {
+        setError("Too many login attempts. Please wait a minute.");
+      } else if (err instanceof ApiError && err.status === 503) {
+        setError("Authentication is busy. Please try again.");
+      } else {
+        setError(err instanceof ApiError ? err.message : "Sign-in failed.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
-      <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center gap-3">
+    <div className="flex min-h-screen items-center justify-center bg-background p-6">
+      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-sm">
+        <div className="mb-6 flex items-center gap-3">
           <div
-            className="flex size-10 items-center justify-center rounded-[8px] bg-signal-500 font-bold text-white"
+            className="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground"
             aria-hidden
           >
             <KeyRoundIcon className="size-5" />
           </div>
           <div>
-            <h1 className="text-xl font-bold tracking-tight">Sibita</h1>
-            <p className="text-xs text-ink-400">Project intake &amp; triage board</p>
+            <h1 className="text-xl font-bold tracking-tight text-foreground">Sibita</h1>
+            <p className="text-xs text-muted-foreground">
+              Project intake &amp; triage board
+            </p>
           </div>
         </div>
         <form onSubmit={submit} className="space-y-4">
-          {notice && (
+          {error && (
             <p
               role="alert"
-              className="rounded-[6px] border border-alert-500/40 bg-alert-500/10 px-3 py-2 text-xs text-alert-400"
+              className="rounded-md border border-destructive/40 bg-alert-soft px-3 py-2 text-xs text-destructive"
             >
-              {notice}
+              {error}
             </p>
           )}
-          <div className="space-y-2">
-            <label
-              htmlFor="gate-secret"
-              className="block text-xs font-semibold tracking-wide text-ink-300"
-            >
-              Admin secret
-            </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="login-email">Email</Label>
             <Input
-              id="gate-secret"
+              id="login-email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoFocus
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="login-password">Password</Label>
+            <Input
+              id="login-password"
               type="password"
               autoComplete="current-password"
-              placeholder="ADMIN_SECRET"
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              className="font-mono"
-              autoFocus
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
             />
-            <p className="text-xs text-ink-400">Saved in this browser on this device.</p>
           </div>
-          <Button type="submit" className="w-full" disabled={!value.trim()}>
-            Unlock board
+          <Button
+            type="submit"
+            className="w-full"
+            disabled={!email.trim() || !password || submitting}
+          >
+            {submitting ? "Signing in…" : "Sign in"}
           </Button>
         </form>
       </div>

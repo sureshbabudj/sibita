@@ -1,5 +1,13 @@
-use sibita::{build_app, config::Config, db, notifier::Notifier, AppState};
+use sibita::{
+    auth::{self, BoundedLimiter},
+    build_app,
+    config::Config,
+    db,
+    notifier::Notifier,
+    AppState,
+};
 use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::sync::Semaphore;
 use tracing_subscriber::EnvFilter;
 
 // Single-threaded runtime minimizes RAM/CPU overhead inside strict container limits (0.5 CPU, 80 MB).
@@ -16,7 +24,7 @@ async fn main() {
 
     let cfg = Config::from_env().unwrap_or_else(|err| panic!("Invalid configuration: {err}"));
 
-    let pool = db::init_db(&cfg.database_url).await;
+    let pools = db::init_pools(&cfg.database_url).await;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .pool_max_idle_per_host(1)
@@ -26,23 +34,38 @@ async fn main() {
 
     let (notifier, notifier_task) = Notifier::spawn(cfg.discord_webhook, http);
 
+    // Precompute dummy hash once at startup using the exact same Argon2id params.
+    let dummy_password_hash = auth::compute_dummy_hash();
+
     let state = Arc::new(AppState {
-        db: pool.clone(),
+        write_db: pools.write.clone(),
+        read_db: pools.read.clone(),
         notifier,
-        admin_secret: cfg.admin_secret,
         app_ingest_key: cfg.app_ingest_key,
+        cookie_secure: cfg.cookie_secure,
+        allowed_origins: cfg.allowed_origins,
+        trust_proxy_headers: cfg.trust_proxy_headers,
+        password_hash_limit: Arc::new(Semaphore::new(1)),
+        dummy_password_hash,
+        auth_limiter: BoundedLimiter::default(),
+        invite_limiter: BoundedLimiter::default(),
     });
 
     let (app, prune_limiter) = build_app(Arc::clone(&state));
 
-    // Periodically evict stale IP entries and optionally prune expired tickets.
-    let maintenance_pool = pool.clone();
+    // Periodically evict stale rate-limiter entries, expired auth rows, and optional old tickets.
+    let maintenance_pool = pools.write.clone();
     let retention_days = cfg.retention_days;
+    let audit_retention_days = cfg.audit_retention_days;
     let maintenance_task = tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(300));
         loop {
             interval.tick().await;
             prune_limiter();
+            if let Err(err) = db::prune_expired_auth(&maintenance_pool, audit_retention_days).await
+            {
+                tracing::warn!(error = %err, "failed to prune expired auth/audit rows");
+            }
             if let Some(days) = retention_days {
                 match db::prune_old_tickets(&maintenance_pool, days).await {
                     Ok(deleted) if deleted > 0 => {
@@ -77,7 +100,8 @@ async fn main() {
     if let Some(handle) = notifier_task {
         let _ = handle.await;
     }
-    pool.close().await;
+    pools.read.close().await;
+    pools.write.close().await;
 }
 
 async fn shutdown_signal() {

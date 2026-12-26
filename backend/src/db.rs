@@ -1,4 +1,5 @@
 use crate::{
+    auth::unix_now,
     error::AppError,
     models::{
         Kind, KindRow, Project, ProjectRow, ProjectStatus, ProjectStatusInput, ProjectStatusRow,
@@ -7,7 +8,7 @@ use crate::{
 };
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
-    SqlitePool,
+    SqlitePool, Transaction,
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -15,31 +16,73 @@ use std::{
     time::Duration,
 };
 
-pub async fn init_db(db_url: &str) -> SqlitePool {
-    // Applied per connection so every pool worker gets WAL, FKs, cache cap, and busy_timeout.
-    let opts = SqliteConnectOptions::from_str(db_url)
+#[derive(Clone)]
+pub struct DbPools {
+    pub write: SqlitePool,
+    pub read: SqlitePool,
+}
+
+/// Initializes a single-writer pool (max=1) and a read-only pool (max=2) with `foreign_keys=ON` on both.
+/// For `sqlite::memory:`, shares the single pool so tests see one database.
+pub async fn init_pools(db_url: &str) -> DbPools {
+    let is_memory = db_url.contains(":memory:");
+
+    let write_opts = SqliteConnectOptions::from_str(db_url)
         .expect("Invalid DATABASE_URL")
         .create_if_missing(true)
         .foreign_keys(true)
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(Duration::from_secs(5))
-        .pragma("cache_size", "-2000") // ~2 MB per conn x 2 conns = ~4 MB max
-        .pragma("journal_size_limit", "4194304"); // Cap WAL growth at 4 MB
+        .pragma("cache_size", "-2000")
+        .pragma("journal_size_limit", "4194304");
 
-    let pool = SqlitePoolOptions::new()
-        .max_connections(2)
+    let write = SqlitePoolOptions::new()
+        .max_connections(1)
         .acquire_timeout(Duration::from_secs(5))
-        .connect_with(opts)
+        .connect_with(write_opts)
         .await
-        .expect("Failed to connect to SQLite");
+        .expect("Failed to connect write SQLite pool");
 
     sqlx::migrate!("./migrations")
-        .run(&pool)
+        .run(&write)
         .await
         .expect("Failed to run SQLite migrations");
 
-    pool
+    if is_memory {
+        return DbPools {
+            read: write.clone(),
+            write,
+        };
+    }
+
+    let read_opts = SqliteConnectOptions::from_str(db_url)
+        .expect("Invalid DATABASE_URL")
+        .read_only(true)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5))
+        .pragma("cache_size", "-2000");
+
+    let read = SqlitePoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(5))
+        .connect_with(read_opts)
+        .await
+        .expect("Failed to connect read SQLite pool");
+
+    DbPools { write, read }
+}
+
+/// Backwards-compatible helper used by standalone CLI binaries (`seed`, `create_admin`).
+pub async fn init_db(db_url: &str) -> SqlitePool {
+    init_pools(db_url).await.write
+}
+
+/// Opens a write transaction with `BEGIN IMMEDIATE` so write locks are acquired upfront.
+pub async fn begin_immediate(
+    pool: &SqlitePool,
+) -> Result<Transaction<'_, sqlx::Sqlite>, sqlx::Error> {
+    pool.begin_with("BEGIN IMMEDIATE").await
 }
 
 pub async fn prune_old_tickets(pool: &SqlitePool, retention_days: u32) -> Result<u64, sqlx::Error> {
@@ -49,6 +92,116 @@ pub async fn prune_old_tickets(pool: &SqlitePool, retention_days: u32) -> Result
         .execute(pool)
         .await?;
     Ok(res.rows_affected())
+}
+
+pub async fn prune_expired_auth(
+    pool: &SqlitePool,
+    audit_retention_days: Option<u32>,
+) -> Result<(), sqlx::Error> {
+    let now = unix_now();
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await?;
+    sqlx::query("DELETE FROM invitations WHERE accepted_at IS NOT NULL OR expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await?;
+    if let Some(days) = audit_retention_days {
+        let cutoff = now - i64::from(days) * 24 * 60 * 60;
+        sqlx::query("DELETE FROM audit_events WHERE ts < ?")
+            .bind(cutoff)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Ensures removing/demoting/disabling/deleting `user_id` won't leave 0 active superadmins.
+pub async fn check_not_last_active_superadmin<'e, E>(
+    executor: E,
+    user_id: i64,
+) -> Result<(), AppError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let (other_active,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*) FROM users WHERE is_superadmin = 1 AND is_active = 1 AND id <> ?",
+    )
+    .bind(user_id)
+    .fetch_one(executor)
+    .await?;
+    if other_active == 0 {
+        return Err(AppError::conflict(
+            "cannot remove, disable, or demote the last active superadmin",
+        ));
+    }
+    Ok(())
+}
+
+/// Ensures disabling/deleting `user_id` won't leave any project it owns with 0 active owners.
+pub async fn check_user_not_last_active_owner(
+    tx: &mut Transaction<'_, sqlx::Sqlite>,
+    user_id: i64,
+) -> Result<(), AppError> {
+    let stranded: Option<(String,)> = sqlx::query_as(
+        "SELECT p.name
+         FROM project_members pm
+         JOIN projects p ON p.id = pm.project_id
+         WHERE pm.user_id = ? AND pm.role = 'owner'
+           AND NOT EXISTS (
+             SELECT 1
+             FROM project_members other
+             JOIN users u ON u.id = other.user_id
+             WHERE other.project_id = pm.project_id
+               AND other.role = 'owner'
+               AND u.is_active = 1
+               AND other.user_id <> ?
+           )
+         LIMIT 1",
+    )
+    .bind(user_id)
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+
+    if let Some((project_name,)) = stranded {
+        return Err(AppError::conflict(format!(
+            "cannot proceed: user is the last active owner of project '{project_name}'. Reassign ownership first."
+        )));
+    }
+    Ok(())
+}
+
+/// Ensures removing/demoting `user_id` on `project_id` won't leave 0 active owners.
+pub async fn check_project_not_last_active_owner<'e, E>(
+    executor: E,
+    project_id: i64,
+    user_id: i64,
+) -> Result<(), AppError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    let (other_active,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*)
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         WHERE pm.project_id = ?
+           AND pm.role = 'owner'
+           AND u.is_active = 1
+           AND pm.user_id <> ?",
+    )
+    .bind(project_id)
+    .bind(user_id)
+    .fetch_one(executor)
+    .await?;
+
+    if other_active == 0 {
+        return Err(AppError::conflict(
+            "project must have at least one active owner",
+        ));
+    }
+    Ok(())
 }
 
 pub async fn fetch_project_row(
@@ -151,12 +304,29 @@ pub async fn fetch_project_with_kinds(
     }))
 }
 
-pub async fn list_projects_with_kinds(pool: &SqlitePool) -> Result<Vec<Project>, AppError> {
-    let projects = sqlx::query_as::<_, ProjectRow>(
-        "SELECT id, name, created_at FROM projects ORDER BY name COLLATE NOCASE ASC, id ASC",
-    )
-    .fetch_all(pool)
-    .await?;
+pub async fn list_projects_with_kinds(
+    pool: &SqlitePool,
+    only_for_user_id: Option<i64>,
+) -> Result<Vec<Project>, AppError> {
+    let projects = match only_for_user_id {
+        None => sqlx::query_as::<_, ProjectRow>(
+            "SELECT id, name, created_at FROM projects ORDER BY name COLLATE NOCASE ASC, id ASC",
+        )
+        .fetch_all(pool)
+        .await?,
+        Some(user_id) => {
+            sqlx::query_as::<_, ProjectRow>(
+                "SELECT p.id, p.name, p.created_at
+                 FROM projects p
+                 JOIN project_members pm ON pm.project_id = p.id
+                 WHERE pm.user_id = ?
+                 ORDER BY p.name COLLATE NOCASE ASC, p.id ASC",
+            )
+            .bind(user_id)
+            .fetch_all(pool)
+            .await?
+        }
+    };
 
     let all_kinds = sqlx::query_as::<_, KindRow>(
         "SELECT id, project_id, name, key, created_at FROM kinds ORDER BY id ASC",

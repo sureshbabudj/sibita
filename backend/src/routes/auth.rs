@@ -1,0 +1,386 @@
+use crate::{
+    audit::{self, AuditEntry, AuditOutcome},
+    auth::{
+        self, build_session_cookie, canonical_email, check_origin, clear_session_cookie, client_ip,
+        generate_token, hash_password, hash_token, request_id, require_auth, unix_now,
+        validate_password, verify_password, SESSION_TTL_SECS,
+    },
+    db,
+    error::AppError,
+    AppState,
+};
+use axum::{
+    extract::{ConnectInfo, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use std::{net::SocketAddr, sync::Arc};
+
+#[derive(Debug, Deserialize)]
+pub struct LoginPayload {
+    pub email: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ChangePasswordPayload {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MembershipView {
+    pub project_id: i64,
+    pub project_name: String,
+    pub role: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MeResponse {
+    pub id: i64,
+    pub email: String,
+    pub username: String,
+    pub is_superadmin: bool,
+    pub memberships: Vec<MembershipView>,
+}
+
+fn no_store_json(status: StatusCode, body: Response) -> Response {
+    let mut resp = body;
+    *resp.status_mut() = status;
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    resp
+}
+
+pub async fn login(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<LoginPayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+
+    let req_id = request_id(&headers);
+    let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
+    let email = canonical_email(&body.email).unwrap_or_default();
+
+    // Rate-limit strictly before Argon2id / semaphore acquisition.
+    state.auth_limiter.check_and_record(&format!("ip:{ip}"))?;
+    if !email.is_empty() {
+        state
+            .auth_limiter
+            .check_and_record(&format!("email:{email}"))?;
+    }
+
+    if email.is_empty() || body.password.is_empty() {
+        let _ = verify_password(
+            Arc::clone(&state.password_hash_limit),
+            body.password,
+            state.dummy_password_hash.clone(),
+        )
+        .await?;
+        tracing::warn!(request_id = %req_id, ip = %ip, "login failed (invalid input)");
+        return Err(AppError::Unauthorized);
+    }
+
+    let row: Option<(i64, String, String, String, i64, i64)> = sqlx::query_as(
+        "SELECT id, email, username, password_hash, is_active, is_superadmin
+         FROM users WHERE email = ?",
+    )
+    .bind(&email)
+    .fetch_optional(&state.read_db)
+    .await?;
+
+    let Some((user_id, user_email, username, password_hash, is_active, is_superadmin)) = row else {
+        // Unknown email: run dummy Argon2id hash for uniform timing.
+        let _ = verify_password(
+            Arc::clone(&state.password_hash_limit),
+            body.password,
+            state.dummy_password_hash.clone(),
+        )
+        .await?;
+        tracing::warn!(request_id = %req_id, ip = %ip, "login failed (unknown account)");
+        return Err(AppError::Unauthorized);
+    };
+
+    // Disabled accounts MUST still run real Argon2id verification, then ignore the result.
+    let password_ok = verify_password(
+        Arc::clone(&state.password_hash_limit),
+        body.password,
+        password_hash,
+    )
+    .await?;
+
+    if is_active != 1 || !password_ok {
+        tracing::warn!(
+            request_id = %req_id,
+            ip = %ip,
+            disabled = is_active != 1,
+            "login failed"
+        );
+        return Err(AppError::Unauthorized);
+    }
+
+    let raw_token = generate_token()?;
+    let token_hash = hash_token(&raw_token);
+    let now = unix_now();
+    let expires_at = now + SESSION_TTL_SECS;
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    sqlx::query(
+        "INSERT INTO sessions (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(&token_hash)
+    .bind(expires_at)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user_id),
+            target_user_id: Some(user_id),
+            project_id: None,
+            action: "login.success",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let memberships = fetch_memberships(&state.read_db, user_id).await?;
+    let mut resp = no_store_json(
+        StatusCode::OK,
+        Json(MeResponse {
+            id: user_id,
+            email: user_email,
+            username,
+            is_superadmin: is_superadmin == 1,
+            memberships,
+        })
+        .into_response(),
+    );
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        build_session_cookie(&raw_token, state.cookie_secure),
+    );
+    Ok(resp)
+}
+
+pub async fn logout(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let req_id = request_id(&headers);
+
+    if let Some(raw_token) = auth::extract_session_token(&headers) {
+        let token_hash = hash_token(&raw_token);
+        let mut tx = db::begin_immediate(&state.write_db).await?;
+        let owner: Option<(i64,)> =
+            sqlx::query_as("SELECT user_id FROM sessions WHERE token_hash = ?")
+                .bind(&token_hash)
+                .fetch_optional(&mut *tx)
+                .await?;
+        sqlx::query("DELETE FROM sessions WHERE token_hash = ?")
+            .bind(&token_hash)
+            .execute(&mut *tx)
+            .await?;
+        if let Some((user_id,)) = owner {
+            audit::record(
+                &mut *tx,
+                AuditEntry {
+                    actor_user_id: Some(user_id),
+                    target_user_id: Some(user_id),
+                    project_id: None,
+                    action: "session.revoke",
+                    outcome: AuditOutcome::Allowed,
+                    request_id: Some(&req_id),
+                    detail: Some(serde_json::json!({ "scope": "single" })),
+                },
+            )
+            .await?;
+        }
+        tx.commit().await?;
+    }
+
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_session_cookie(state.cookie_secure),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
+}
+
+pub async fn logout_all(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    let req_id = request_id(&headers);
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user.id),
+            target_user_id: Some(user.id),
+            project_id: None,
+            action: "session.revoke",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({ "scope": "all" })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_session_cookie(state.cookie_secure),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
+}
+
+pub async fn me(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+) -> Result<Response, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+    let memberships = fetch_memberships(&state.read_db, user.id).await?;
+    Ok(no_store_json(
+        StatusCode::OK,
+        Json(MeResponse {
+            id: user.id,
+            email: user.email,
+            username: user.username,
+            is_superadmin: user.is_superadmin,
+            memberships,
+        })
+        .into_response(),
+    ))
+}
+
+pub async fn change_password(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(body): Json<ChangePasswordPayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    let req_id = request_id(&headers);
+    validate_password(&body.new_password)?;
+
+    let (current_hash,): (String,) = sqlx::query_as("SELECT password_hash FROM users WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.read_db)
+        .await?;
+
+    let ok = verify_password(
+        Arc::clone(&state.password_hash_limit),
+        body.current_password,
+        current_hash,
+    )
+    .await?;
+    if !ok {
+        audit::record_denied(
+            &state.write_db,
+            AuditEntry {
+                actor_user_id: Some(user.id),
+                target_user_id: Some(user.id),
+                project_id: None,
+                action: "user.password_change",
+                outcome: AuditOutcome::Denied,
+                request_id: Some(&req_id),
+                detail: Some(serde_json::json!({ "reason": "wrong_current_password" })),
+            },
+        )
+        .await;
+        return Err(AppError::Unauthorized);
+    }
+
+    // Hash BEFORE opening BEGIN IMMEDIATE so the write lock is never held during Argon2id.
+    let new_hash = hash_password(Arc::clone(&state.password_hash_limit), body.new_password).await?;
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(&new_hash)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user.id),
+            target_user_id: Some(user.id),
+            project_id: None,
+            action: "session.revoke",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({ "scope": "password_change" })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_session_cookie(state.cookie_secure),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
+}
+
+async fn fetch_memberships(
+    read_pool: &sqlx::SqlitePool,
+    user_id: i64,
+) -> Result<Vec<MembershipView>, sqlx::Error> {
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT pm.project_id, p.name, pm.role
+         FROM project_members pm
+         JOIN projects p ON p.id = pm.project_id
+         WHERE pm.user_id = ?
+         ORDER BY p.name COLLATE NOCASE ASC, p.id ASC",
+    )
+    .bind(user_id)
+    .fetch_all(read_pool)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|(project_id, project_name, role)| MembershipView {
+            project_id,
+            project_name,
+            role,
+        })
+        .collect())
+}

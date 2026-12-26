@@ -1,5 +1,5 @@
 use crate::{
-    auth::check_secret,
+    auth::{check_origin, require_auth, require_project_role, Role},
     db,
     error::AppError,
     models::{trim_cap, ListParams, Ticket, TicketPriority, UpdatePayload},
@@ -21,7 +21,11 @@ pub async fn list_tickets(
     headers: HeaderMap,
     Query(params): Query<ListParams>,
 ) -> Result<Json<Vec<Ticket>>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+
+    if let Some(project_id) = params.project_id {
+        require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
+    }
 
     let mut qb = QueryBuilder::new(
         "SELECT t.id, t.project_id, p.name AS project_name,
@@ -34,9 +38,16 @@ pub async fn list_tickets(
          JOIN statuses s ON s.id = t.status_id
          WHERE 1=1",
     );
+
     if let Some(project_id) = params.project_id {
         qb.push(" AND t.project_id = ").push_bind(project_id);
+    } else if !user.is_superadmin {
+        // Non-superadmin cross-project scoping closes cross-project ticket leakage.
+        qb.push(" AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ")
+            .push_bind(user.id)
+            .push(")");
     }
+
     if let Some(kind_id) = params.kind_id {
         qb.push(" AND t.kind_id = ").push_bind(kind_id);
     }
@@ -59,7 +70,10 @@ pub async fn list_tickets(
     qb.push(" ORDER BY t.priority_rank ASC, t.id DESC LIMIT ")
         .push_bind(limit);
 
-    let rows = qb.build_query_as::<Ticket>().fetch_all(&state.db).await?;
+    let rows = qb
+        .build_query_as::<Ticket>()
+        .fetch_all(&state.read_db)
+        .await?;
     Ok(Json(rows))
 }
 
@@ -69,26 +83,31 @@ pub async fn update_ticket(
     Path(id): Path<i64>,
     Json(body): Json<UpdatePayload>,
 ) -> Result<StatusCode, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
 
-    if body.project_id.is_some() || body.kind_id.is_some() || body.status_id.is_some() {
-        let (cur_project_id, cur_kind_id, cur_status_id): (i64, i64, i64) =
-            sqlx::query_as("SELECT project_id, kind_id, status_id FROM tickets WHERE id = ?")
-                .bind(id)
-                .fetch_optional(&state.db)
-                .await?
-                .ok_or(AppError::NotFound)?;
+    let (cur_project_id, cur_kind_id, cur_status_id): (i64, i64, i64) =
+        sqlx::query_as("SELECT project_id, kind_id, status_id FROM tickets WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.read_db)
+            .await?
+            .ok_or(AppError::NotFound)?;
 
-        let next_project_id = body.project_id.unwrap_or(cur_project_id);
-        let next_kind_id = body.kind_id.unwrap_or(cur_kind_id);
-        let next_status_id = body.status_id.unwrap_or(cur_status_id);
+    require_project_role(&state.read_db, &user, cur_project_id, Role::Editor).await?;
 
-        if body.project_id.is_some() || body.kind_id.is_some() {
-            db::resolve_project_and_kind(&state.db, next_project_id, next_kind_id).await?;
-        }
-        if body.project_id.is_some() || body.status_id.is_some() {
-            db::resolve_project_status(&state.db, next_project_id, next_status_id).await?;
-        }
+    let next_project_id = body.project_id.unwrap_or(cur_project_id);
+    if next_project_id != cur_project_id {
+        require_project_role(&state.read_db, &user, next_project_id, Role::Editor).await?;
+    }
+
+    let next_kind_id = body.kind_id.unwrap_or(cur_kind_id);
+    let next_status_id = body.status_id.unwrap_or(cur_status_id);
+
+    if body.project_id.is_some() || body.kind_id.is_some() {
+        db::resolve_project_and_kind(&state.read_db, next_project_id, next_kind_id).await?;
+    }
+    if body.project_id.is_some() || body.status_id.is_some() {
+        db::resolve_project_status(&state.read_db, next_project_id, next_status_id).await?;
     }
 
     let res = sqlx::query(
@@ -112,7 +131,7 @@ pub async fn update_ticket(
     .bind(body.priority)
     .bind(body.priority.map(TicketPriority::rank))
     .bind(id)
-    .execute(&state.db)
+    .execute(&state.write_db)
     .await?;
 
     if res.rows_affected() == 0 {
@@ -126,21 +145,23 @@ pub async fn delete_ticket(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
 
-    let mut tx = state.db.begin().await?;
-    let row: Option<(String,)> = sqlx::query_as(
-        "SELECT s.key
+    let row: Option<(i64, String)> = sqlx::query_as(
+        "SELECT t.project_id, s.key
          FROM tickets t
          JOIN statuses s ON s.id = t.status_id
          WHERE t.id = ?",
     )
     .bind(id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&state.read_db)
     .await?;
-    let Some((status_key,)) = row else {
+    let Some((project_id, status_key)) = row else {
         return Err(AppError::NotFound);
     };
+
+    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
 
     if !status_key.eq_ignore_ascii_case("done") {
         return Err(AppError::conflict(
@@ -148,10 +169,14 @@ pub async fn delete_ticket(
         ));
     }
 
-    sqlx::query("DELETE FROM tickets WHERE id = ?")
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let res = sqlx::query("DELETE FROM tickets WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
 
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)

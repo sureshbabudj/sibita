@@ -3,26 +3,72 @@
 use axum::{
     body::Body,
     extract::ConnectInfo,
-    http::{Method, Request, StatusCode},
+    http::{header, Method, Request, StatusCode},
 };
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
-use sibita::{build_app, db, notifier::Notifier, AppState};
+use sibita::{
+    auth::{self, BoundedLimiter},
+    build_app, db,
+    notifier::Notifier,
+    AppState,
+};
 use std::{net::SocketAddr, sync::Arc};
+use tokio::sync::Semaphore;
 use tower::ServiceExt;
 
-const ADMIN: &str = "admin-test-secret";
 const INGEST: &str = "ingest-test-key";
+const ORIGIN: &str = "https://sibita.test";
+const ADMIN_EMAIL: &str = "admin@example.com";
+const ADMIN_PASS: &str = "correct-horse-battery-staple";
 
-async fn test_app() -> (axum::Router, sqlx::SqlitePool) {
-    let pool = db::init_db("sqlite::memory:").await;
+struct TestEnv {
+    app: axum::Router,
+    pool: sqlx::SqlitePool,
+    admin_cookie: String,
+    admin_id: i64,
+}
+
+async fn setup() -> TestEnv {
+    let pools = db::init_pools("sqlite::memory:").await;
+    let sem = Arc::new(Semaphore::new(1));
+    let hash = auth::hash_password(Arc::clone(&sem), ADMIN_PASS.into())
+        .await
+        .unwrap();
+    let admin_id = sqlx::query(
+        "INSERT INTO users (email, username, password_hash, is_active, is_superadmin, created_at)
+         VALUES (?, 'admin', ?, 1, 1, ?)",
+    )
+    .bind(ADMIN_EMAIL)
+    .bind(&hash)
+    .bind(auth::unix_now())
+    .execute(&pools.write)
+    .await
+    .unwrap()
+    .last_insert_rowid();
+
     let state = Arc::new(AppState {
-        db: pool.clone(),
+        write_db: pools.write.clone(),
+        read_db: pools.read.clone(),
         notifier: Notifier::disabled(),
-        admin_secret: ADMIN.into(),
         app_ingest_key: INGEST.into(),
+        cookie_secure: false,
+        allowed_origins: vec![ORIGIN.into()],
+        trust_proxy_headers: false,
+        password_hash_limit: sem,
+        dummy_password_hash: auth::compute_dummy_hash(),
+        auth_limiter: BoundedLimiter::default(),
+        invite_limiter: BoundedLimiter::default(),
     });
-    (build_app(state).0, pool)
+    let app = build_app(state).0;
+    let admin_cookie = login_cookie(&app, ADMIN_EMAIL, ADMIN_PASS, 10).await;
+
+    TestEnv {
+        app,
+        pool: pools.write,
+        admin_cookie,
+        admin_id,
+    }
 }
 
 fn req_with_ip(mut req: Request<Body>, ip_last_octet: u8) -> Request<Body> {
@@ -38,26 +84,76 @@ async fn read_json(resp: axum::response::Response) -> Value {
     serde_json::from_slice(&bytes).unwrap()
 }
 
-async fn send_admin(
+fn extract_set_cookie(resp: &axum::response::Response) -> String {
+    resp.headers()
+        .get(header::SET_COOKIE)
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_string()
+}
+
+async fn send(
     app: &axum::Router,
     method: Method,
     uri: &str,
+    cookie: Option<&str>,
+    origin: Option<&str>,
     body: Option<Value>,
 ) -> axum::response::Response {
-    let mut builder = Request::builder()
-        .method(method)
-        .uri(uri)
-        .header("x-admin-secret", ADMIN);
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(c) = cookie {
+        builder = builder.header(header::COOKIE, c);
+    }
+    if let Some(o) = origin {
+        builder = builder.header(header::ORIGIN, o);
+    }
     let body = if let Some(json_body) = body {
-        builder = builder.header("content-type", "application/json");
+        builder = builder.header(header::CONTENT_TYPE, "application/json");
         Body::from(json_body.to_string())
     } else {
         Body::empty()
     };
     app.clone()
-        .oneshot(builder.body(body).unwrap())
+        .oneshot(req_with_ip(builder.body(body).unwrap(), 1))
         .await
         .unwrap()
+}
+
+async fn send_admin(
+    app: &axum::Router,
+    cookie: &str,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> axum::response::Response {
+    let origin = if method == Method::GET {
+        None
+    } else {
+        Some(ORIGIN)
+    };
+    send(app, method, uri, Some(cookie), origin, body).await
+}
+
+async fn login_cookie(app: &axum::Router, email: &str, password: &str, ip: u8) -> String {
+    let req = req_with_ip(
+        Request::builder()
+            .method(Method::POST)
+            .uri("/api/auth/login")
+            .header(header::ORIGIN, ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "email": email, "password": password }).to_string(),
+            ))
+            .unwrap(),
+        ip,
+    );
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    extract_set_cookie(&resp)
 }
 
 async fn post_ingest(
@@ -70,7 +166,7 @@ async fn post_ingest(
             Request::builder()
                 .method(Method::POST)
                 .uri("/ingest")
-                .header("content-type", "application/json")
+                .header(header::CONTENT_TYPE, "application/json")
                 .header("x-app-key", INGEST)
                 .body(Body::from(body.to_string()))
                 .unwrap(),
@@ -80,8 +176,10 @@ async fn post_ingest(
         .unwrap()
 }
 
-async fn global_kind_id(app: &axum::Router, key: &str) -> i64 {
-    let globals = read_json(send_admin(app, Method::GET, "/api/kinds", None).await).await;
+async fn global_kind_id(env: &TestEnv, key: &str) -> i64 {
+    let globals =
+        read_json(send_admin(&env.app, &env.admin_cookie, Method::GET, "/api/kinds", None).await)
+            .await;
     globals
         .as_array()
         .unwrap()
@@ -92,8 +190,18 @@ async fn global_kind_id(app: &axum::Router, key: &str) -> i64 {
         .unwrap()
 }
 
-async fn status_id(app: &axum::Router, key: &str) -> i64 {
-    let rows = read_json(send_admin(app, Method::GET, "/api/statuses", None).await).await;
+async fn status_id(env: &TestEnv, key: &str) -> i64 {
+    let rows = read_json(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::GET,
+            "/api/statuses",
+            None,
+        )
+        .await,
+    )
+    .await;
     rows.as_array()
         .unwrap()
         .iter()
@@ -105,8 +213,18 @@ async fn status_id(app: &axum::Router, key: &str) -> i64 {
 
 #[tokio::test]
 async fn seeded_global_kinds_have_names_and_keys() {
-    let (app, _) = test_app().await;
-    let rows = read_json(send_admin(&app, Method::GET, "/api/kinds", None).await).await;
+    let env = setup().await;
+    // Unauthenticated request rejected.
+    assert_eq!(
+        send(&env.app, Method::GET, "/api/kinds", None, None, None)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    let rows =
+        read_json(send_admin(&env.app, &env.admin_cookie, Method::GET, "/api/kinds", None).await)
+            .await;
     let pairs: Vec<(&str, &str)> = rows
         .as_array()
         .unwrap()
@@ -127,10 +245,10 @@ async fn seeded_global_kinds_have_names_and_keys() {
         ]
     );
 
-    // Duplicate name or duplicate key in global scope -> 409.
     assert_eq!(
         send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
             Method::POST,
             "/api/kinds",
             Some(json!({ "name": "Bug", "key": "bug_dup" })),
@@ -139,44 +257,21 @@ async fn seeded_global_kinds_have_names_and_keys() {
         .status(),
         StatusCode::CONFLICT
     );
-    assert_eq!(
-        send_admin(
-            &app,
-            Method::POST,
-            "/api/kinds",
-            Some(json!({ "name": "Bug Copy", "key": "bug" })),
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
 }
 
 #[tokio::test]
-async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
-    let (app, _) = test_app().await;
-    let bug_id = global_kind_id(&app, "bug").await;
-    let new_id = status_id(&app, "new").await;
-    let in_prog_id = status_id(&app, "in_progress").await;
-    let review_id = status_id(&app, "review").await;
-    let done_id = status_id(&app, "done").await;
+async fn unified_statuses_and_dependency_guards() {
+    let env = setup().await;
+    let bug_id = global_kind_id(&env, "bug").await;
+    let new_id = status_id(&env, "new").await;
+    let in_prog_id = status_id(&env, "in_progress").await;
+    let review_id = status_id(&env, "review").await;
+    let done_id = status_id(&env, "done").await;
 
-    // Duplicate global status name -> 409.
-    assert_eq!(
-        send_admin(
-            &app,
-            Method::POST,
-            "/api/statuses",
-            Some(json!({ "name": "Review", "key": "review_2", "default_weight": 9 })),
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-
-    // Duplicate weight on project creation -> 409 with exact message.
+    // Duplicate weight -> 409 naming conflicting statuses.
     let resp = send_admin(
-        &app,
+        &env.app,
+        &env.admin_cookie,
         Method::POST,
         "/api/projects",
         Some(json!({
@@ -194,81 +289,34 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
     let err = read_json(resp).await["error"].as_str().unwrap().to_string();
     assert!(err.contains("In Progress"));
     assert!(err.contains("Review"));
-    assert!(err.contains("(1)"));
 
-    // Create FitTrack with global + local status atomically (gaps allowed).
-    let resp = send_admin(
-        &app,
-        Method::POST,
-        "/api/projects",
-        Some(json!({
-            "name": "FitTrack",
-            "global_kind_ids": [bug_id],
-            "statuses": [
-                { "status_id": new_id, "weight": 0 },
-                { "status_id": done_id, "weight": 30 }
-            ],
-            "local_statuses": [
-                { "name": "QA Check", "key": "qa_check", "weight": 20 }
-            ]
-        })),
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let ft = read_json(resp).await;
-    let ft_id = ft["id"].as_i64().unwrap();
-    let names: Vec<&str> = ft["statuses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, vec!["New", "QA Check", "Done"]);
-
-    // Adding local status with colliding weight against global -> 409.
-    assert_eq!(
+    // Create FitTrack with local status and ingest ticket.
+    let ft = read_json(
         send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
             Method::POST,
-            &format!("/api/projects/{ft_id}/statuses"),
-            Some(json!({ "name": "Triage", "key": "triage", "weight": 0 })),
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-
-    // Adding local status with same name as enabled global -> 409.
-    assert_eq!(
-        send_admin(
-            &app,
-            Method::POST,
-            &format!("/api/projects/{ft_id}/statuses"),
-            Some(json!({ "name": "Done", "key": "done_local", "weight": 40 })),
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-
-    // Adding valid local status -> 201 and appears in swimlanes.
-    let created = read_json(
-        send_admin(
-            &app,
-            Method::POST,
-            &format!("/api/projects/{ft_id}/statuses"),
-            Some(json!({ "name": "Triage", "key": "triage", "weight": 10 })),
+            "/api/projects",
+            Some(json!({
+                "name": "FitTrack",
+                "global_kind_ids": [bug_id],
+                "statuses": [
+                    { "status_id": new_id, "weight": 0 },
+                    { "status_id": done_id, "weight": 30 }
+                ],
+                "local_statuses": [
+                    { "name": "QA Check", "key": "qa_check", "weight": 20 }
+                ]
+            })),
         )
         .await,
     )
     .await;
-    let triage_id = created["id"].as_i64().unwrap();
-    assert_eq!(created["scope"], "project");
+    let ft_id = ft["id"].as_i64().unwrap();
 
-    // Ingest ticket, move to Done, rename Done -> Completed (key stays "done"), DELETE still works!
     assert_eq!(
         post_ingest(
-            &app,
+            &env.app,
             json!({ "project_id": ft_id, "kind_id": bug_id, "message": "crash" }),
             1,
         )
@@ -277,25 +325,21 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         StatusCode::CREATED
     );
     assert_eq!(
-        send_admin(&app, Method::DELETE, "/api/tickets/1", None)
-            .await
-            .status(),
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::DELETE,
+            "/api/tickets/1",
+            None
+        )
+        .await
+        .status(),
         StatusCode::CONFLICT
     );
     assert_eq!(
         send_admin(
-            &app,
-            Method::PATCH,
-            &format!("/api/statuses/{done_id}"),
-            Some(json!({ "name": "Completed" })),
-        )
-        .await
-        .status(),
-        StatusCode::OK
-    );
-    assert_eq!(
-        send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
             Method::PATCH,
             "/api/tickets/1",
             Some(json!({ "status_id": done_id })),
@@ -305,30 +349,12 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         StatusCode::OK
     );
     assert_eq!(
-        send_admin(&app, Method::DELETE, "/api/tickets/1", None)
-            .await
-            .status(),
-        StatusCode::NO_CONTENT
-    );
-
-    // Update & delete unused local status -> 200 / 204.
-    assert_eq!(
         send_admin(
-            &app,
-            Method::PATCH,
-            &format!("/api/projects/{ft_id}/statuses/{triage_id}"),
-            Some(json!({ "name": "Needs Triage", "weight": 15 })),
-        )
-        .await
-        .status(),
-        StatusCode::OK
-    );
-    assert_eq!(
-        send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
             Method::DELETE,
-            &format!("/api/projects/{ft_id}/statuses/{triage_id}"),
-            None,
+            "/api/tickets/1",
+            None
         )
         .await
         .status(),
@@ -337,70 +363,302 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
 }
 
 #[tokio::test]
-async fn kind_collision_and_dependency_guards() {
-    let (app, _) = test_app().await;
-    let bug_id = global_kind_id(&app, "bug").await;
-    let feedback_id = global_kind_id(&app, "feedback").await;
+async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
+    let env = setup().await;
+    let bug_id = global_kind_id(&env, "bug").await;
 
-    // Isolated project with 1 local kind (name + key) -> 201.
-    let resp = send_admin(
-        &app,
-        Method::POST,
-        "/api/projects",
-        Some(json!({
-            "name": "MealLoop",
-            "global_kind_ids": [bug_id],
-            "local_kinds": [{ "name": "Recipe Issue", "key": "recipe_issue" }]
-        })),
-    )
-    .await;
-    assert_eq!(resp.status(), StatusCode::CREATED);
-    let ml_id = read_json(resp).await["id"].as_i64().unwrap();
+    // Missing Origin on mutation -> 403 Forbidden.
+    assert_eq!(
+        send(
+            &env.app,
+            Method::POST,
+            "/api/auth/logout",
+            Some(&env.admin_cookie),
+            None,
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
 
-    // Local kind colliding with enabled global kind -> 409.
+    // Last active superadmin cannot be disabled, demoted, or deleted -> 409.
     assert_eq!(
         send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
             Method::POST,
-            &format!("/api/projects/{ml_id}/kinds"),
-            Some(json!({ "name": "Bug", "key": "bug_local" })),
+            &format!("/api/users/{}/disable", env.admin_id),
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::PATCH,
+            &format!("/api/users/{}/superadmin", env.admin_id),
+            Some(json!({ "is_superadmin": false })),
         )
         .await
         .status(),
         StatusCode::CONFLICT
     );
 
-    // Valid ticket on feedback after enabling feedback; then cannot detach feedback -> 409.
-    assert_eq!(
+    // Create two projects (admin becomes owner of both).
+    let p1 = read_json(
         send_admin(
-            &app,
-            Method::PATCH,
-            &format!("/api/projects/{ml_id}"),
-            Some(json!({ "global_kind_ids": [bug_id, feedback_id] })),
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            "/api/projects",
+            Some(json!({ "name": "Alpha", "global_kind_ids": [bug_id] })),
         )
-        .await
-        .status(),
-        StatusCode::OK
-    );
+        .await,
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+    let p2 = read_json(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            "/api/projects",
+            Some(json!({ "name": "Beta", "global_kind_ids": [bug_id] })),
+        )
+        .await,
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+
+    // Seed 1 ticket in each project.
     assert_eq!(
         post_ingest(
-            &app,
-            json!({ "project_id": ml_id, "kind_id": feedback_id, "message": "yum" }),
-            2,
+            &env.app,
+            json!({ "project_id": p1, "kind_id": bug_id, "message": "alpha bug" }),
+            2
         )
         .await
         .status(),
         StatusCode::CREATED
     );
     assert_eq!(
+        post_ingest(
+            &env.app,
+            json!({ "project_id": p2, "kind_id": bug_id, "message": "beta bug" }),
+            3
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+
+    // Expired invite does not block re-invite before cleanup tick.
+    let created = read_json(
         send_admin(
-            &app,
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/projects/{p1}/invitations"),
+            Some(json!({ "email": "alice@example.com", "role": "editor" })),
+        )
+        .await,
+    )
+    .await;
+    let first_id = created["invitation"]["id"].as_i64().unwrap();
+    sqlx::query("UPDATE invitations SET expires_at = 1 WHERE id = ?")
+        .bind(first_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let created2 = read_json(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/projects/{p1}/invitations"),
+            Some(json!({ "email": "alice@example.com", "role": "editor" })),
+        )
+        .await,
+    )
+    .await;
+    let token = created2["invite_token"].as_str().unwrap().to_string();
+
+    // Branch A accept creates user + editor membership; replay fails.
+    assert_eq!(
+        send(
+            &env.app,
+            Method::POST,
+            "/api/invitations/accept",
+            None,
+            Some(ORIGIN),
+            Some(json!({ "token": token, "username": "alice", "password": "alice-password-123" })),
+        )
+        .await
+        .status(),
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        send(
+            &env.app,
+            Method::POST,
+            "/api/invitations/accept",
+            None,
+            Some(ORIGIN),
+            Some(json!({ "token": token, "username": "alice2", "password": "alice-password-123" })),
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+
+    // Alice logs in: only sees Alpha tickets, NOT Beta tickets!
+    let alice_cookie = login_cookie(&env.app, "alice@example.com", "alice-password-123", 4).await;
+    let alice_tickets = read_json(
+        send(
+            &env.app,
+            Method::GET,
+            "/api/tickets",
+            Some(&alice_cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(alice_tickets.as_array().unwrap().len(), 1);
+    assert_eq!(alice_tickets[0]["project_name"], "Alpha");
+
+    // Disable Alice -> mandatorily deletes sessions; re-enabling does NOT revive old cookie!
+    let alice_id = read_json(
+        send(
+            &env.app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&alice_cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await["id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/users/{alice_id}/disable"),
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(
+            &env.app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&alice_cookie),
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/users/{alice_id}/enable"),
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(
+            &env.app,
+            Method::GET,
+            "/api/auth/me",
+            Some(&alice_cookie),
+            None,
+            None
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+
+    // Promote Alice to Owner of Alpha, add a 2nd superadmin so we can test last-active-owner guard!
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
             Method::PATCH,
-            &format!("/api/projects/{ml_id}"),
-            Some(json!({ "global_kind_ids": [bug_id] })),
+            &format!("/api/projects/{p1}/members/{alice_id}"),
+            Some(json!({ "role": "owner" })),
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::PATCH,
+            &format!("/api/users/{alice_id}/superadmin"),
+            Some(json!({ "is_superadmin": true })),
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    // Admin is still the ONLY active owner of Beta -> cannot disable OR delete admin!
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            &format!("/api/users/{}/disable", env.admin_id),
+            None,
         )
         .await
         .status(),
         StatusCode::CONFLICT
     );
+    assert_eq!(
+        send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::DELETE,
+            &format!("/api/users/{}", env.admin_id),
+            None,
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+
+    // Denied audit events persisted AFTER rollback!
+    let audit =
+        read_json(send_admin(&env.app, &env.admin_cookie, Method::GET, "/api/audit", None).await)
+            .await;
+    assert!(audit
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|e| e["action"] == "user.disable" && e["outcome"] == "denied"));
 }

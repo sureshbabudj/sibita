@@ -1,3 +1,4 @@
+pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod db;
@@ -6,45 +7,65 @@ pub mod models;
 pub mod notifier;
 pub mod routes;
 
+use auth::BoundedLimiter;
 use axum::{
     extract::DefaultBodyLimit,
-    http::{header, Method},
-    routing::{get, patch, post},
+    http::{header, HeaderValue, Method},
+    routing::{delete, get, patch, post},
     Router,
 };
 use axum_embed::{FallbackBehavior, ServeEmbed};
 use notifier::Notifier;
 use routes::{
+    auth::{change_password, login, logout, logout_all, me},
     health::health,
     ingest::ingest_ticket,
+    invitations::{
+        accept_invitation, create_invitation, list_project_invitations, preview_invitation,
+        revoke_invitation,
+    },
     kinds::{
         create_global_kind, create_project_kind, delete_global_kind, delete_project_kind,
         list_global_kinds, list_project_kinds, update_global_kind, update_project_kind,
     },
     projects::{
-        create_project, delete_project, get_project, list_projects, update_project,
-        update_project_statuses,
+        create_project, delete_project, get_project, list_project_members, list_projects,
+        remove_project_member, update_project, update_project_member_role, update_project_statuses,
     },
     statuses::{
         create_global_status, create_project_status, delete_global_status, delete_project_status,
         list_global_statuses, list_project_statuses, update_global_status, update_project_status,
     },
     tickets::{delete_ticket, list_tickets, update_ticket},
+    users::{
+        delete_user, disable_user, enable_user, list_audit_events, list_users, set_superadmin,
+    },
 };
 use rust_embed::RustEmbed;
 use sqlx::SqlitePool;
 use std::sync::Arc;
+use tokio::sync::Semaphore;
 use tower_governor::{
     governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
 };
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::{
+    cors::{Any, CorsLayer},
+    set_header::SetResponseHeaderLayer,
+};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub db: SqlitePool,
+    pub write_db: SqlitePool,
+    pub read_db: SqlitePool,
     pub notifier: Notifier,
-    pub admin_secret: String,
     pub app_ingest_key: String,
+    pub cookie_secure: bool,
+    pub allowed_origins: Vec<String>,
+    pub trust_proxy_headers: bool,
+    pub password_hash_limit: Arc<Semaphore>,
+    pub dummy_password_hash: String,
+    pub auth_limiter: BoundedLimiter,
+    pub invite_limiter: BoundedLimiter,
 }
 
 #[derive(RustEmbed, Clone)]
@@ -53,7 +74,6 @@ struct FrontendAssets;
 
 pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'static) {
     // Rate-limit /ingest: 1 request per 120s per IP, burst of 3.
-    // shortcut: SmartIpKeyExtractor trusts proxy headers; restrict/replace if exposed directly without a reverse proxy.
     let governor_conf = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(120)
@@ -63,7 +83,8 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             .expect("valid governor config"),
     );
 
-    // Only public /ingest accepts cross-origin requests from landing pages.
+    // Only public /ingest accepts cross-origin requests from landing pages (no credentials).
+    // All /api/* routes deny cross-origin access by default.
     let ingest_cors = CorsLayer::new()
         .allow_origin(Any)
         .allow_methods([Method::POST, Method::OPTIONS])
@@ -72,7 +93,6 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             header::HeaderName::from_static("x-app-key"),
         ]);
 
-    // Keep CorsLayer outside GovernorLayer so OPTIONS preflights are not rate-limited.
     let ingest_route = Router::new()
         .route(
             "/ingest",
@@ -80,15 +100,48 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         )
         .layer(ingest_cors);
 
+    let auth_limiter = state.auth_limiter.clone();
+    let invite_limiter = state.invite_limiter.clone();
+
     let app = Router::new()
         .route("/health", get(health))
         .merge(ingest_route)
+        // Session & password routes
+        .route("/api/auth/login", post(login))
+        .route("/api/auth/logout", post(logout))
+        .route("/api/auth/logout-all", post(logout_all))
+        .route("/api/auth/me", get(me))
+        .route("/api/auth/password", post(change_password))
+        // Public/authed invitation redemption (POST-only body tokens)
+        .route("/api/invitations/preview", post(preview_invitation))
+        .route("/api/invitations/accept", post(accept_invitation))
+        // Superadmin user management & audit
+        .route("/api/users", get(list_users))
+        .route("/api/users/{id}", delete(delete_user))
+        .route("/api/users/{id}/disable", post(disable_user))
+        .route("/api/users/{id}/enable", post(enable_user))
+        .route("/api/users/{id}/superadmin", patch(set_superadmin))
+        .route("/api/audit", get(list_audit_events))
+        // Projects & memberships & invitations
         .route("/api/projects", get(list_projects).post(create_project))
         .route(
             "/api/projects/{id}",
             get(get_project)
                 .patch(update_project)
                 .delete(delete_project),
+        )
+        .route("/api/projects/{id}/members", get(list_project_members))
+        .route(
+            "/api/projects/{project_id}/members/{user_id}",
+            patch(update_project_member_role).delete(remove_project_member),
+        )
+        .route(
+            "/api/projects/{project_id}/invitations",
+            get(list_project_invitations).post(create_invitation),
+        )
+        .route(
+            "/api/projects/{project_id}/invitations/{invite_id}",
+            delete(revoke_invitation),
         )
         .route(
             "/api/projects/{id}/statuses",
@@ -134,12 +187,22 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             FallbackBehavior::Ok,
             Some("index.html".to_owned()),
         ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("no-referrer"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
         .layer(DefaultBodyLimit::max(8 * 1024)) // Reject payloads > 8 KB
         .with_state(state);
 
     let prune = move || {
         governor_conf.limiter().retain_recent();
         governor_conf.limiter().shrink_to_fit();
+        auth_limiter.prune();
+        invite_limiter.prune();
     };
 
     (app, prune)

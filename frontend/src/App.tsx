@@ -12,7 +12,7 @@ import {
   InboxIcon,
   LayersIcon,
   ListChecksIcon,
-  LockIcon,
+  LogOutIcon,
   MenuIcon,
   MoonIcon,
   PanelLeftCloseIcon,
@@ -22,6 +22,7 @@ import {
   SettingsIcon,
   SunIcon,
   TagIcon,
+  UsersIcon,
   XIcon,
 } from "lucide-react";
 import {
@@ -34,17 +35,18 @@ import {
   Routes,
   useLocation,
 } from "react-router-dom";
+import { toast } from "sonner";
 import { AccessGate } from "@/components/AccessGate";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { useAdminSecret } from "@/hooks/useAdminSecret";
 import { useTheme } from "@/hooks/useTheme";
 import { ApiError, api } from "@/lib/api";
 import { openCount } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
+import { InvitePage } from "@/pages/InvitePage";
 import { IssuesPage } from "@/pages/IssuesPage";
 import { KindsPage } from "@/pages/KindsPage";
 import { NewKindPage } from "@/pages/NewKindPage";
@@ -52,7 +54,9 @@ import { NewProjectPage } from "@/pages/NewProjectPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { StatusesPage } from "@/pages/StatusesPage";
+import { TeamPage } from "@/pages/TeamPage";
 import { TicketsPage } from "@/pages/TicketsPage";
+import type { AuthUser } from "@/types";
 
 const Icon = () => (
   <svg
@@ -108,11 +112,11 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/projects")) return "Projects";
   if (pathname.startsWith("/kinds")) return "Kinds";
   if (pathname.startsWith("/statuses")) return "Statuses";
+  if (pathname.startsWith("/team")) return "Team & Access";
   return "Board";
 }
 
 function DeskRoutes() {
-  const { secret, save } = useAdminSecret();
   const { theme, toggle: toggleTheme } = useTheme();
   const qc = useQueryClient();
   const location = useLocation();
@@ -121,28 +125,37 @@ function DeskRoutes() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(true);
 
+  const meQuery = useQuery({
+    queryKey: ["auth", "me"],
+    queryFn: () => api.me(),
+    retry: false,
+  });
+
+  const user: AuthUser | null = meQuery.data ?? null;
+  const isAuthed = user !== null;
+
   const projectsQuery = useQuery({
-    queryKey: ["projects", secret],
+    queryKey: ["projects", user?.id],
     queryFn: () => api.listProjects(),
-    enabled: secret !== "",
+    enabled: isAuthed,
   });
 
   const globalKindsQuery = useQuery({
-    queryKey: ["kinds", "global", secret],
+    queryKey: ["kinds", "global", user?.id],
     queryFn: () => api.listGlobalKinds(),
-    enabled: secret !== "",
+    enabled: isAuthed,
   });
 
   const statusesQuery = useQuery({
-    queryKey: ["statuses", secret],
+    queryKey: ["statuses", user?.id],
     queryFn: () => api.listStatuses(),
-    enabled: secret !== "",
+    enabled: isAuthed,
   });
 
   const rosterQuery = useQuery({
-    queryKey: ["tickets", null, null, secret],
+    queryKey: ["tickets", null, null, user?.id],
     queryFn: () => api.listTickets({}),
-    enabled: secret !== "",
+    enabled: isAuthed,
   });
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
@@ -157,39 +170,62 @@ function DeskRoutes() {
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
 
   const refreshAll = () => {
+    void qc.invalidateQueries({ queryKey: ["auth", "me"] });
     void qc.invalidateQueries({ queryKey: ["projects"] });
     void qc.invalidateQueries({ queryKey: ["kinds"] });
     void qc.invalidateQueries({ queryKey: ["statuses"] });
     void qc.invalidateQueries({ queryKey: ["tickets"] });
   };
 
-  const unauthorized = [
-    projectsQuery.error,
-    globalKindsQuery.error,
-    statusesQuery.error,
-    rosterQuery.error,
-  ].some((err) => err instanceof ApiError && err.status === 401);
-
-  if (secret === "") {
-    return <AccessGate onUnlock={save} />;
-  }
-
-  if (unauthorized) {
+  // Invitation redemption route stays accessible whether signed in or not.
+  if (location.pathname.startsWith("/invite")) {
     return (
-      <AccessGate
-        key="gate-rejected"
-        onUnlock={(s) => {
-          save(s);
+      <InvitePage
+        currentUser={user}
+        onAccepted={() => {
           qc.clear();
+          void meQuery.refetch();
         }}
-        notice="That secret was rejected — enter it again."
       />
     );
   }
 
+  if (meQuery.isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+        Loading workspace…
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AccessGate
+        onAuthenticated={(loggedInUser) => {
+          qc.setQueryData(["auth", "me"], loggedInUser);
+          refreshAll();
+        }}
+      />
+    );
+  }
+
+  const canManageTeam =
+    user.is_superadmin || user.memberships.some((m) => m.role === "owner");
+
+  const handleLogout = async (all: boolean) => {
+    try {
+      if (all) await api.logoutAll();
+      else await api.logout();
+      qc.clear();
+      qc.setQueryData(["auth", "me"], null);
+      void meQuery.refetch();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Logout failed.");
+    }
+  };
+
   const sidebarContent = (
     <div className="flex h-full flex-col bg-ink-900">
-      {/* Brand + theme toggle */}
       <div className="flex h-14 items-center justify-between border-b border-ink-800 px-4">
         <Link
           to="/tickets"
@@ -221,7 +257,6 @@ function DeskRoutes() {
         </div>
       </div>
 
-      {/* Navigation */}
       <nav aria-label="Primary" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
         <div>
           <p className="mb-1.5 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
@@ -267,6 +302,14 @@ function DeskRoutes() {
             count={globalStatuses.length}
             onClick={() => setSidebarOpen(false)}
           />
+          {canManageTeam && (
+            <SidebarLink
+              to="/team"
+              icon={UsersIcon}
+              label="Team & Access"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
         </div>
 
         <div>
@@ -287,13 +330,19 @@ function DeskRoutes() {
           {projectsExpanded && (
             <div className="space-y-0.5">
               {projects.length === 0 ? (
-                <Link
-                  to="/projects/new"
-                  onClick={() => setSidebarOpen(false)}
-                  className="block rounded-md px-2 py-1.5 text-xs text-signal-500 hover:bg-ink-850"
-                >
-                  + Create first project
-                </Link>
+                user.is_superadmin ? (
+                  <Link
+                    to="/projects/new"
+                    onClick={() => setSidebarOpen(false)}
+                    className="block rounded-md px-2 py-1.5 text-xs text-signal-500 hover:bg-ink-850"
+                  >
+                    + Create first project
+                  </Link>
+                ) : (
+                  <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                    No assigned projects yet.
+                  </p>
+                )
               ) : (
                 projects.map((project) => {
                   const open = openCount(roster, project.id);
@@ -316,10 +365,9 @@ function DeskRoutes() {
         </div>
       </nav>
 
-      {/* Footer */}
       <div className="border-t border-ink-800 p-3">
-        <div className="flex items-center justify-between">
-          <AccessSettingsPopover secret={secret} onSave={save} />
+        <div className="flex items-center justify-between gap-2">
+          <AccountPopover user={user} onLogout={handleLogout} />
           <button
             type="button"
             onClick={refreshAll}
@@ -341,7 +389,6 @@ function DeskRoutes() {
 
   return (
     <div className="flex min-h-screen bg-ink-950">
-      {/* Desktop sidebar */}
       <aside
         className={cn(
           "sticky top-0 hidden h-screen w-60 shrink-0 border-r border-ink-800",
@@ -351,7 +398,6 @@ function DeskRoutes() {
         {sidebarContent}
       </aside>
 
-      {/* Mobile drawer */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="w-64 border-r border-ink-800 shadow-xl">{sidebarContent}</div>
@@ -364,7 +410,6 @@ function DeskRoutes() {
         </div>
       )}
 
-      {/* Main workspace */}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-ink-800 bg-ink-900/90 px-4 backdrop-blur lg:px-6">
           <button
@@ -424,15 +469,11 @@ function DeskRoutes() {
         <main className="w-full flex-1 px-4 py-6 lg:px-6">
           <Routes>
             <Route path="/" element={<Navigate to="/tickets" replace />} />
-            <Route
-              path="/tickets"
-              element={<TicketsPage secret={secret} projects={projects} />}
-            />
+            <Route path="/tickets" element={<TicketsPage projects={projects} />} />
             <Route
               path="/issues"
               element={
                 <IssuesPage
-                  secret={secret}
                   projects={projects}
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
@@ -489,6 +530,10 @@ function DeskRoutes() {
               path="/kinds/new"
               element={<NewKindPage projects={projects} onCreated={refreshAll} />}
             />
+            <Route
+              path="/team"
+              element={<TeamPage user={user} projects={projects} />}
+            />
             <Route path="*" element={<Navigate to="/tickets" replace />} />
           </Routes>
         </main>
@@ -542,90 +587,119 @@ function SidebarLink({
   );
 }
 
-function AccessSettingsPopover({
-  secret,
-  onSave,
+function AccountPopover({
+  user,
+  onLogout,
 }: {
-  secret: string;
-  onSave: (s: string) => void;
+  user: AuthUser;
+  onLogout: (all: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [ingestKey, setIngestKey] = useState(
+    () => localStorage.getItem("app_ingest_key") ?? "",
+  );
+  const [curPassword, setCurPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+
+  const changePwd = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.changePassword(curPassword, newPassword);
+      setCurPassword("");
+      setNewPassword("");
+      setOpen(false);
+      toast.success("Password updated. Please sign in again.");
+      onLogout(false);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Password change failed.");
+    }
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
-          aria-label="Access settings"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+          aria-label="Account settings"
         >
-          <SettingsIcon className="size-4 text-ink-400" aria-hidden />
-          Access keys
+          <SettingsIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
+          <span className="truncate font-medium">{user.username}</span>
         </button>
       </PopoverTrigger>
-      <PopoverContent>
-        <AccessForm
-          secret={secret}
-          onSave={(s, ingestKey) => {
-            onSave(s);
-            localStorage.setItem("app_ingest_key", ingestKey);
-            setOpen(false);
-          }}
-        />
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-function AccessForm({
-  secret,
-  onSave,
-}: {
-  secret: string;
-  onSave: (secret: string, ingestKey: string) => void;
-}) {
-  const [value, setValue] = useState(secret);
-  const [ingestKey, setIngestKey] = useState(
-    () => localStorage.getItem("app_ingest_key") ?? "",
-  );
-
-  return (
-    <>
-      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-100">
-        <LockIcon className="size-4 text-signal-500" aria-hidden />
-        Access keys
-      </h3>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave(value, ingestKey);
-        }}
-      >
-        <div className="space-y-1.5">
-          <Label htmlFor="pop-secret">Admin secret</Label>
-          <Input
-            id="pop-secret"
-            type="password"
-            value={value}
-            onChange={(e) => setValue(e.target.value)}
-            className="font-mono"
-          />
+      <PopoverContent className="space-y-4">
+        <div className="border-b border-border pb-2">
+          <p className="text-sm font-semibold text-foreground">{user.username}</p>
+          <p className="font-mono text-xs text-muted-foreground">{user.email}</p>
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor="pop-ingest">Ingest key (for testing /ingest)</Label>
+
+        <form onSubmit={changePwd} className="space-y-2">
+          <Label htmlFor="acct-cur-pw">Change password</Label>
           <Input
-            id="pop-ingest"
+            id="acct-cur-pw"
+            type="password"
+            placeholder="Current password"
+            value={curPassword}
+            onChange={(e) => setCurPassword(e.target.value)}
+          />
+          <Input
+            id="acct-new-pw"
+            type="password"
+            placeholder="New password (8+ chars)"
+            value={newPassword}
+            onChange={(e) => setNewPassword(e.target.value)}
+          />
+          <Button
+            type="submit"
+            size="sm"
+            variant="outline"
+            className="w-full"
+            disabled={!curPassword || newPassword.length < 8}
+          >
+            Update password
+          </Button>
+        </form>
+
+        <div className="space-y-1.5 border-t border-border pt-3">
+          <Label htmlFor="acct-ingest">Ingest key (for /tickets/new test)</Label>
+          <Input
+            id="acct-ingest"
             type="password"
             value={ingestKey}
-            onChange={(e) => setIngestKey(e.target.value)}
+            onChange={(e) => {
+              setIngestKey(e.target.value);
+              localStorage.setItem("app_ingest_key", e.target.value);
+            }}
             className="font-mono"
           />
         </div>
-        <Button type="submit" size="sm" className="w-full">
-          Save keys
-        </Button>
-      </form>
-    </>
+
+        <div className="flex gap-2 border-t border-border pt-3">
+          <Button
+            variant="outline"
+            size="sm"
+            className="flex-1 gap-1"
+            onClick={() => {
+              setOpen(false);
+              onLogout(false);
+            }}
+          >
+            <LogOutIcon className="size-3.5" aria-hidden />
+            Sign out
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="flex-1 text-destructive hover:bg-alert-soft"
+            onClick={() => {
+              setOpen(false);
+              onLogout(true);
+            }}
+          >
+            Sign out all
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }

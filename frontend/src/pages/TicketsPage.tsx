@@ -32,10 +32,8 @@ import type {
 } from "@/types";
 
 export function TicketsPage({
-  secret,
   projects,
 }: {
-  secret: string;
   projects: ProjectRecord[];
 }) {
   const qc = useQueryClient();
@@ -54,9 +52,8 @@ export function TicketsPage({
   const [editing, setEditing] = useState<Ticket | null>(null);
 
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", activeProjectId, null, secret],
+    queryKey: ["tickets", activeProjectId, null],
     queryFn: () => api.listTickets({ project_id: activeProjectId }),
-    enabled: secret !== "",
   });
 
   const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);

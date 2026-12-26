@@ -1,5 +1,73 @@
-/** Mirrors backend `Project`, `Kind`, `Status`, and `Ticket` models. */
+/** Mirrors backend `Project`, `Kind`, `Status`, `Ticket`, and auth models. */
 export type Scope = "global" | "project";
+export type ProjectRole = "owner" | "editor" | "viewer";
+
+export interface MembershipView {
+  project_id: number;
+  project_name: string;
+  role: ProjectRole;
+}
+
+export interface AuthUser {
+  id: number;
+  email: string;
+  username: string;
+  is_superadmin: boolean;
+  memberships: MembershipView[];
+}
+
+export interface ProjectMember {
+  user_id: number;
+  email: string;
+  username: string;
+  is_active: boolean;
+  role: ProjectRole;
+}
+
+export interface InvitationView {
+  id: number;
+  project_id: number;
+  email: string;
+  role: ProjectRole;
+  expires_at: number;
+  created_at: number;
+}
+
+export interface CreatedInvitation {
+  invitation: InvitationView;
+  invite_token: string;
+}
+
+export interface PreviewInvitation {
+  email: string;
+  project_name: string;
+  role: ProjectRole;
+  expires_at: number;
+  existing_user: boolean;
+}
+
+export interface UserView {
+  id: number;
+  email: string;
+  username: string;
+  is_active: boolean;
+  is_superadmin: boolean;
+  created_at: number;
+  active_sessions: number;
+  memberships: MembershipView[];
+}
+
+export interface AuditEventView {
+  id: number;
+  ts: number;
+  actor_user_id: number | null;
+  target_user_id: number | null;
+  project_id: number | null;
+  action: string;
+  outcome: "allowed" | "denied";
+  request_id: string | null;
+  detail: string | null;
+}
 
 export interface KindRecord {
   id: number;

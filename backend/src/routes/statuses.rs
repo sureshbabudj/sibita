@@ -1,5 +1,5 @@
 use crate::{
-    auth::check_secret,
+    auth::{check_origin, require_auth, require_project_role, require_superadmin, Role},
     db,
     error::AppError,
     models::{
@@ -19,14 +19,14 @@ pub async fn list_global_statuses(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Status>>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    let _user = require_auth(&state.read_db, &headers).await?;
     let rows = sqlx::query_as::<_, StatusRow>(
         "SELECT id, project_id, name, key, default_weight
          FROM statuses
          WHERE project_id IS NULL
          ORDER BY default_weight ASC, id ASC",
     )
-    .fetch_all(&state.db)
+    .fetch_all(&state.read_db)
     .await?;
     Ok(Json(rows.into_iter().map(Status::from).collect()))
 }
@@ -36,7 +36,9 @@ pub async fn create_global_status(
     headers: HeaderMap,
     Json(body): Json<CreateStatusPayload>,
 ) -> Result<(StatusCode, Json<Status>), AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&user)?;
     let name = trim_cap(&body.name, 40);
     if name.is_empty() {
         return Err(AppError::bad_request("name must not be empty"));
@@ -49,7 +51,7 @@ pub async fn create_global_status(
     .bind(&name)
     .bind(&key)
     .bind(body.default_weight)
-    .execute(&state.db)
+    .execute(&state.write_db)
     .await?
     .last_insert_rowid();
 
@@ -57,7 +59,7 @@ pub async fn create_global_status(
         "SELECT id, project_id, name, key, default_weight FROM statuses WHERE id = ?",
     )
     .bind(id)
-    .fetch_one(&state.db)
+    .fetch_one(&state.read_db)
     .await?;
     Ok((StatusCode::CREATED, Json(Status::from(row))))
 }
@@ -68,7 +70,9 @@ pub async fn update_global_status(
     Path(id): Path<i64>,
     Json(body): Json<UpdateStatusPayload>,
 ) -> Result<Json<Status>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&user)?;
     let name = body.name.map(|s| trim_cap(&s, 40));
     if name.as_deref() == Some("") {
         return Err(AppError::bad_request("name must not be empty"));
@@ -89,7 +93,7 @@ pub async fn update_global_status(
     .bind(key)
     .bind(body.default_weight)
     .bind(id)
-    .execute(&state.db)
+    .execute(&state.write_db)
     .await?;
 
     if res.rows_affected() == 0 {
@@ -100,7 +104,7 @@ pub async fn update_global_status(
         "SELECT id, project_id, name, key, default_weight FROM statuses WHERE id = ?",
     )
     .bind(id)
-    .fetch_one(&state.db)
+    .fetch_one(&state.read_db)
     .await?;
     Ok(Json(Status::from(row)))
 }
@@ -110,9 +114,11 @@ pub async fn delete_global_status(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&user)?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let exists: Option<(i64,)> =
         sqlx::query_as("SELECT id FROM statuses WHERE id = ? AND project_id IS NULL")
             .bind(id)
@@ -159,12 +165,13 @@ pub async fn list_project_statuses(
     Path(project_id): Path<i64>,
     Query(params): Query<EffectiveParams>,
 ) -> Result<Json<Vec<ProjectStatus>>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
-    db::fetch_project_row(&state.db, project_id)
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
+    db::fetch_project_row(&state.read_db, project_id)
         .await?
         .ok_or(AppError::NotFound)?;
     Ok(Json(
-        db::list_statuses_for_project(&state.db, project_id, params.effective).await?,
+        db::list_statuses_for_project(&state.read_db, project_id, params.effective).await?,
     ))
 }
 
@@ -181,14 +188,16 @@ pub async fn create_project_status(
     Path(project_id): Path<i64>,
     Json(body): Json<CreateProjectStatusPayload>,
 ) -> Result<(StatusCode, Json<ProjectStatus>), AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
     let name = trim_cap(&body.name, 40);
     if name.is_empty() {
         return Err(AppError::bad_request("name must not be empty"));
     }
     let key = clean_key(&body.key, 32)?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let project_exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)
@@ -197,7 +206,6 @@ pub async fn create_project_status(
         return Err(AppError::NotFound);
     }
 
-    // Prevent colliding with an already-enabled global status on this project.
     let global_collision: Option<(String,)> = sqlx::query_as(
         "SELECT s.name
          FROM project_statuses p
@@ -216,7 +224,6 @@ pub async fn create_project_status(
         )));
     }
 
-    // Check duplicate weight against currently enabled statuses for a clear error message.
     let weight_collision: Option<(String,)> = sqlx::query_as(
         "SELECT s.name
          FROM project_statuses p
@@ -263,7 +270,7 @@ pub async fn create_project_status(
     )
     .bind(project_id)
     .bind(id)
-    .fetch_one(&state.db)
+    .fetch_one(&state.read_db)
     .await?;
     Ok((StatusCode::CREATED, Json(ProjectStatus::from(row))))
 }
@@ -274,7 +281,9 @@ pub async fn update_project_status(
     Path((project_id, status_id)): Path<(i64, i64)>,
     Json(body): Json<UpdateProjectStatusPayload>,
 ) -> Result<Json<ProjectStatus>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
     let name = body.name.map(|s| trim_cap(&s, 40));
     if name.as_deref() == Some("") {
         return Err(AppError::bad_request("name must not be empty"));
@@ -284,7 +293,7 @@ pub async fn update_project_status(
         None => None,
     };
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let current: Option<(String, String)> =
         sqlx::query_as("SELECT name, key FROM statuses WHERE id = ? AND project_id = ?")
             .bind(status_id)
@@ -369,7 +378,7 @@ pub async fn update_project_status(
     )
     .bind(project_id)
     .bind(status_id)
-    .fetch_one(&state.db)
+    .fetch_one(&state.read_db)
     .await?;
     Ok(Json(ProjectStatus::from(row)))
 }
@@ -379,9 +388,11 @@ pub async fn delete_project_status(
     headers: HeaderMap,
     Path((project_id, status_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let exists: Option<(i64,)> =
         sqlx::query_as("SELECT id FROM statuses WHERE id = ? AND project_id = ?")
             .bind(status_id)

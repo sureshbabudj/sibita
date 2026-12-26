@@ -32,8 +32,7 @@ afterEach(() => {
 });
 
 describe("api", () => {
-  it("listTickets encodes filters and sends the stored admin secret", async () => {
-    localStorage.setItem("admin_secret", "top-secret");
+  it("listTickets encodes filters and sends same-origin cookies", async () => {
     const fetchMock = mockFetch(200, []);
 
     await api.listTickets({ project_id: 1, kind_id: 3, status_id: 2 });
@@ -41,8 +40,8 @@ describe("api", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/tickets?project_id=1&kind_id=3&status_id=2");
-    expect(init?.method).toBeUndefined();
-    expect(init?.headers).toEqual({ "x-admin-secret": "top-secret" });
+    expect(init?.credentials).toBe("same-origin");
+    expect(init?.headers).toBeUndefined();
   });
 
   it("listTickets omits empty filters", async () => {
@@ -60,8 +59,7 @@ describe("api", () => {
     });
   });
 
-  it("updateTicket PATCHes JSON with the admin secret", async () => {
-    localStorage.setItem("admin_secret", "s");
+  it("updateTicket PATCHes JSON with same-origin credentials", async () => {
     const fetchMock = mockFetch(200, { ok: true });
 
     await api.updateTicket(7, { status_id: 4 });
@@ -69,15 +67,12 @@ describe("api", () => {
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/tickets/7");
     expect(init?.method).toBe("PATCH");
-    expect(init?.headers).toEqual({
-      "Content-Type": "application/json",
-      "x-admin-secret": "s",
-    });
+    expect(init?.credentials).toBe("same-origin");
+    expect(init?.headers).toEqual({ "Content-Type": "application/json" });
     expect(init?.body).toBe(JSON.stringify({ status_id: 4 }));
   });
 
   it("updateTicket accepts a 200 with an empty body", async () => {
-    localStorage.setItem("admin_secret", "s");
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, _init?: RequestInit) =>
         new Response(null, { status: 200 }),
@@ -108,8 +103,7 @@ describe("api", () => {
     expect(JSON.parse(String(init?.body))).toEqual(payload);
   });
 
-  it("manages projects, kinds, and statuses via admin routes", async () => {
-    localStorage.setItem("admin_secret", "s");
+  it("manages projects, kinds, statuses, and invitations via cookie auth routes", async () => {
     const fetchMock = mockFetch(201, { id: 1 });
 
     await api.createProject({
@@ -121,12 +115,14 @@ describe("api", () => {
     await api.createProjectKind(1, { name: "Crash", key: "crash" });
     await api.createGlobalKind({ name: "Billing", key: "billing" });
     await api.updateProjectStatuses(1, [{ status_id: 1, weight: 0 }]);
+    await api.createInvitation(1, { email: "a@example.com", role: "editor" });
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/projects");
     expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/1/kinds");
     expect(fetchMock.mock.calls[2][0]).toBe("/api/kinds");
     expect(fetchMock.mock.calls[3][0]).toBe("/api/projects/1/statuses");
     expect(fetchMock.mock.calls[3][1]?.method).toBe("PUT");
+    expect(fetchMock.mock.calls[4][0]).toBe("/api/projects/1/invitations");
   });
 
   it("surfaces a 429 ingest rejection as ApiError", async () => {

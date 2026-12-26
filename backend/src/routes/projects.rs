@@ -1,5 +1,8 @@
 use crate::{
-    auth::check_secret,
+    audit::{self, AuditEntry, AuditOutcome},
+    auth::{
+        check_origin, request_id, require_auth, require_project_role, require_superadmin, Role,
+    },
     db,
     error::AppError,
     models::{
@@ -13,7 +16,22 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, sync::Arc};
+
+#[derive(Debug, Serialize)]
+pub struct ProjectMemberView {
+    pub user_id: i64,
+    pub email: String,
+    pub username: String,
+    pub is_active: bool,
+    pub role: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateMemberRolePayload {
+    pub role: Role,
+}
 
 fn clean_local_kinds(raw: &[LocalKindInput]) -> Result<Vec<(String, String)>, AppError> {
     let mut seen_names = HashSet::new();
@@ -85,7 +103,6 @@ async fn replace_project_statuses(
 ) -> Result<(), AppError> {
     let validated = db::validate_project_statuses(&mut **tx, Some(project_id), inputs).await?;
 
-    // Prevent disabling any status that still has tickets on this project.
     let mut qb = sqlx::QueryBuilder::new("SELECT status_id FROM tickets WHERE project_id = ");
     qb.push_bind(project_id);
     qb.push(" AND status_id NOT IN (");
@@ -124,8 +141,15 @@ pub async fn list_projects(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<Project>>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
-    Ok(Json(db::list_projects_with_kinds(&state.db).await?))
+    let user = require_auth(&state.read_db, &headers).await?;
+    let only_for = if user.is_superadmin {
+        None
+    } else {
+        Some(user.id)
+    };
+    Ok(Json(
+        db::list_projects_with_kinds(&state.read_db, only_for).await?,
+    ))
 }
 
 pub async fn get_project(
@@ -133,8 +157,9 @@ pub async fn get_project(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<Project>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
-    let project = db::fetch_project_with_kinds(&state.db, id)
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, id, Role::Viewer).await?;
+    let project = db::fetch_project_with_kinds(&state.read_db, id)
         .await?
         .ok_or(AppError::NotFound)?;
     Ok(Json(project))
@@ -146,9 +171,11 @@ pub async fn update_project_statuses(
     Path(id): Path<i64>,
     Json(body): Json<UpdateProjectStatusesPayload>,
 ) -> Result<Json<Vec<ProjectStatus>>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, id, Role::Owner).await?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -161,7 +188,7 @@ pub async fn update_project_statuses(
     tx.commit().await?;
 
     Ok(Json(
-        db::list_statuses_for_project(&state.db, id, true).await?,
+        db::list_statuses_for_project(&state.read_db, id, true).await?,
     ))
 }
 
@@ -170,7 +197,9 @@ pub async fn create_project(
     headers: HeaderMap,
     Json(body): Json<CreateProjectPayload>,
 ) -> Result<(StatusCode, Json<Project>), AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&user)?;
 
     let name = trim_cap(&body.name, 64);
     if name.is_empty() {
@@ -180,7 +209,7 @@ pub async fn create_project(
     let local_kinds = clean_local_kinds(&body.local_kinds)?;
     let local_statuses = clean_local_statuses(&body.local_statuses)?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let global_ids = db::validate_global_kind_ids(&mut *tx, &body.global_kind_ids).await?;
 
     if global_ids.is_empty() && local_kinds.is_empty() {
@@ -200,6 +229,13 @@ pub async fn create_project(
         .execute(&mut *tx)
         .await?
         .last_insert_rowid();
+
+    // Assign the creating superadmin as the initial active owner so the owner invariant holds from creation.
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'owner')")
+        .bind(id)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
 
     for kind_id in &global_ids {
         sqlx::query("INSERT INTO project_global_kinds (project_id, kind_id) VALUES (?, ?)")
@@ -251,7 +287,7 @@ pub async fn create_project(
 
     tx.commit().await?;
 
-    let project = db::fetch_project_with_kinds(&state.db, id)
+    let project = db::fetch_project_with_kinds(&state.read_db, id)
         .await?
         .ok_or(AppError::NotFound)?;
     Ok((StatusCode::CREATED, Json(project)))
@@ -263,14 +299,16 @@ pub async fn update_project(
     Path(id): Path<i64>,
     Json(body): Json<UpdateProjectPayload>,
 ) -> Result<Json<Project>, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, id, Role::Owner).await?;
 
     let name = body.name.map(|s| trim_cap(&s, 64));
     if name.as_deref() == Some("") {
         return Err(AppError::bad_request("name must not be empty"));
     }
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
 
     let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
         .bind(id)
@@ -355,7 +393,7 @@ pub async fn update_project(
 
     tx.commit().await?;
 
-    let project = db::fetch_project_with_kinds(&state.db, id)
+    let project = db::fetch_project_with_kinds(&state.read_db, id)
         .await?
         .ok_or(AppError::NotFound)?;
     Ok(Json(project))
@@ -366,9 +404,11 @@ pub async fn delete_project(
     headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<StatusCode, AppError> {
-    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+    check_origin(&headers, &state.allowed_origins)?;
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_superadmin(&user)?;
 
-    let mut tx = state.db.begin().await?;
+    let mut tx = db::begin_immediate(&state.write_db).await?;
     let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
         .bind(id)
         .fetch_optional(&mut *tx)
@@ -394,5 +434,173 @@ pub async fn delete_project(
         .await?;
 
     tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_project_members(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<i64>,
+) -> Result<Json<Vec<ProjectMemberView>>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
+
+    let rows: Vec<(i64, String, String, i64, String)> = sqlx::query_as(
+        "SELECT u.id, u.email, u.username, u.is_active, pm.role
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         WHERE pm.project_id = ?
+         ORDER BY u.email COLLATE NOCASE ASC",
+    )
+    .bind(project_id)
+    .fetch_all(&state.read_db)
+    .await?;
+
+    Ok(Json(
+        rows.into_iter()
+            .map(
+                |(user_id, email, username, is_active, role)| ProjectMemberView {
+                    user_id,
+                    email,
+                    username,
+                    is_active: is_active == 1,
+                    role,
+                },
+            )
+            .collect(),
+    ))
+}
+
+pub async fn update_project_member_role(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((project_id, target_user_id)): Path<(i64, i64)>,
+    Json(body): Json<UpdateMemberRolePayload>,
+) -> Result<StatusCode, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let actor = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &actor, project_id, Role::Owner).await?;
+    let req_id = request_id(&headers);
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let current: Option<(String,)> =
+        sqlx::query_as("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
+            .bind(project_id)
+            .bind(target_user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((cur_role,)) = current else {
+        return Err(AppError::NotFound);
+    };
+
+    if cur_role == "owner" && body.role != Role::Owner {
+        if let Err(err) =
+            db::check_project_not_last_active_owner(&mut *tx, project_id, target_user_id).await
+        {
+            drop(tx);
+            audit::record_denied(
+                &state.write_db,
+                AuditEntry {
+                    actor_user_id: Some(actor.id),
+                    target_user_id: Some(target_user_id),
+                    project_id: Some(project_id),
+                    action: "role.change",
+                    outcome: AuditOutcome::Denied,
+                    request_id: Some(&req_id),
+                    detail: Some(serde_json::json!({ "reason": "last_active_owner" })),
+                },
+            )
+            .await;
+            return Err(err);
+        }
+    }
+
+    sqlx::query("UPDATE project_members SET role = ? WHERE project_id = ? AND user_id = ?")
+        .bind(body.role.as_str())
+        .bind(project_id)
+        .bind(target_user_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(actor.id),
+            target_user_id: Some(target_user_id),
+            project_id: Some(project_id),
+            action: "role.change",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: Some(serde_json::json!({ "from": cur_role, "to": body.role.as_str() })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_project_member(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path((project_id, target_user_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+    let actor = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &actor, project_id, Role::Owner).await?;
+    let req_id = request_id(&headers);
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let current: Option<(String,)> =
+        sqlx::query_as("SELECT role FROM project_members WHERE project_id = ? AND user_id = ?")
+            .bind(project_id)
+            .bind(target_user_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((cur_role,)) = current else {
+        return Err(AppError::NotFound);
+    };
+
+    if cur_role == "owner" {
+        if let Err(err) =
+            db::check_project_not_last_active_owner(&mut *tx, project_id, target_user_id).await
+        {
+            drop(tx);
+            audit::record_denied(
+                &state.write_db,
+                AuditEntry {
+                    actor_user_id: Some(actor.id),
+                    target_user_id: Some(target_user_id),
+                    project_id: Some(project_id),
+                    action: "member.remove",
+                    outcome: AuditOutcome::Denied,
+                    request_id: Some(&req_id),
+                    detail: Some(serde_json::json!({ "reason": "last_active_owner" })),
+                },
+            )
+            .await;
+            return Err(err);
+        }
+    }
+
+    sqlx::query("DELETE FROM project_members WHERE project_id = ? AND user_id = ?")
+        .bind(project_id)
+        .bind(target_user_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(actor.id),
+            target_user_id: Some(target_user_id),
+            project_id: Some(project_id),
+            action: "member.remove",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
     Ok(StatusCode::NO_CONTENT)
 }

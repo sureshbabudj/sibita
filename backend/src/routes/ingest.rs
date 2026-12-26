@@ -26,9 +26,9 @@ pub async fn ingest_ticket(
     }
 
     let (project_name, kind_name) =
-        db::resolve_project_and_kind(&state.db, payload.project_id, payload.kind_id).await?;
+        db::resolve_project_and_kind(&state.read_db, payload.project_id, payload.kind_id).await?;
     let (status_id, status_name) =
-        db::default_status_for_project(&state.db, payload.project_id).await?;
+        db::default_status_for_project(&state.read_db, payload.project_id).await?;
 
     let name = trim_cap(&payload.name, 100);
     let email = trim_cap(&payload.email, 150);
@@ -46,7 +46,7 @@ pub async fn ingest_ticket(
         .bind(payload.project_id)
         .bind(&email)
         .bind(&message)
-        .fetch_one(&state.db)
+        .fetch_one(&state.read_db)
         .await?;
 
         if dup_count.0 > 0 {
@@ -66,7 +66,7 @@ pub async fn ingest_ticket(
     .bind(&message)
     .bind(priority)
     .bind(priority.rank())
-    .execute(&state.db)
+    .execute(&state.write_db)
     .await?;
 
     state.notifier.enqueue(TicketNotification {

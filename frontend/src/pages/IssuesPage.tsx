@@ -41,12 +41,10 @@ import type {
 type SortKey = "priority" | "newest" | "oldest" | "project";
 
 export function IssuesPage({
-  secret,
   projects,
   globalKinds,
   globalStatuses,
 }: {
-  secret: string;
   projects: ProjectRecord[];
   globalKinds: KindRecord[];
   globalStatuses: StatusRecord[];
@@ -76,9 +74,8 @@ export function IssuesPage({
   const clearAll = () => setParams({});
 
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", null, null, secret],
+    queryKey: ["tickets", null, null],
     queryFn: () => api.listTickets({}),
-    enabled: secret !== "",
   });
 
   const allKinds = useMemo(() => {

@@ -1,6 +1,9 @@
+pub mod auth;
 pub mod health;
 pub mod ingest;
+pub mod invitations;
 pub mod kinds;
 pub mod projects;
 pub mod statuses;
 pub mod tickets;
+pub mod users;
