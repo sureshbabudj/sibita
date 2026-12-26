@@ -1,11 +1,11 @@
 import type {
-  AppRecord,
-  AppStatus,
-  AppStatusInput,
   IngestPayload,
   KindRecord,
   LocalKindInput,
   LocalStatusInput,
+  ProjectRecord,
+  ProjectStatus,
+  ProjectStatusInput,
   StatusRecord,
   Ticket,
   TicketPatch,
@@ -48,12 +48,12 @@ const adminJsonHeaders = () => ({
 
 export const api = {
   listTickets(params: {
-    app_id?: number | null;
+    project_id?: number | null;
     kind_id?: number | null;
     status_id?: number | null;
   }): Promise<Ticket[]> {
     const q = new URLSearchParams();
-    if (params.app_id != null) q.set("app_id", String(params.app_id));
+    if (params.project_id != null) q.set("project_id", String(params.project_id));
     if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
     if (params.status_id != null) q.set("status_id", String(params.status_id));
     return request<Ticket[]>(`/api/tickets?${q}`, { headers: adminHeaders() });
@@ -85,41 +85,41 @@ export const api = {
     });
   },
 
-  listApps(): Promise<AppRecord[]> {
-    return request<AppRecord[]>("/api/apps", { headers: adminHeaders() });
+  listProjects(): Promise<ProjectRecord[]> {
+    return request<ProjectRecord[]>("/api/projects", { headers: adminHeaders() });
   },
 
-  createApp(payload: {
+  createProject(payload: {
     name: string;
     global_kind_ids: number[];
     local_kinds: LocalKindInput[];
-    statuses?: AppStatusInput[];
+    statuses?: ProjectStatusInput[];
     local_statuses?: LocalStatusInput[];
-  }): Promise<AppRecord> {
-    return request<AppRecord>("/api/apps", {
+  }): Promise<ProjectRecord> {
+    return request<ProjectRecord>("/api/projects", {
       method: "POST",
       headers: adminJsonHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
-  updateApp(
+  updateProject(
     id: number,
     patch: {
       name?: string;
       global_kind_ids?: number[];
-      statuses?: AppStatusInput[];
+      statuses?: ProjectStatusInput[];
     },
-  ): Promise<AppRecord> {
-    return request<AppRecord>(`/api/apps/${id}`, {
+  ): Promise<ProjectRecord> {
+    return request<ProjectRecord>(`/api/projects/${id}`, {
       method: "PATCH",
       headers: adminJsonHeaders(),
       body: JSON.stringify(patch),
     });
   },
 
-  deleteApp(id: number): Promise<void> {
-    return request<void>(`/api/apps/${id}`, {
+  deleteProject(id: number): Promise<void> {
+    return request<void>(`/api/projects/${id}`, {
       method: "DELETE",
       headers: adminHeaders(),
     });
@@ -159,38 +159,41 @@ export const api = {
     });
   },
 
-  createAppStatus(
-    appId: number,
+  createProjectStatus(
+    projectId: number,
     payload: { name: string; key: string; weight: number },
-  ): Promise<AppStatus> {
-    return request<AppStatus>(`/api/apps/${appId}/statuses`, {
+  ): Promise<ProjectStatus> {
+    return request<ProjectStatus>(`/api/projects/${projectId}/statuses`, {
       method: "POST",
       headers: adminJsonHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
-  updateAppStatus(
-    appId: number,
+  updateProjectStatus(
+    projectId: number,
     statusId: number,
     patch: { name?: string; key?: string; weight?: number },
-  ): Promise<AppStatus> {
-    return request<AppStatus>(`/api/apps/${appId}/statuses/${statusId}`, {
+  ): Promise<ProjectStatus> {
+    return request<ProjectStatus>(`/api/projects/${projectId}/statuses/${statusId}`, {
       method: "PATCH",
       headers: adminJsonHeaders(),
       body: JSON.stringify(patch),
     });
   },
 
-  deleteAppStatus(appId: number, statusId: number): Promise<void> {
-    return request<void>(`/api/apps/${appId}/statuses/${statusId}`, {
+  deleteProjectStatus(projectId: number, statusId: number): Promise<void> {
+    return request<void>(`/api/projects/${projectId}/statuses/${statusId}`, {
       method: "DELETE",
       headers: adminHeaders(),
     });
   },
 
-  updateAppStatuses(appId: number, statuses: AppStatusInput[]): Promise<AppStatus[]> {
-    return request<AppStatus[]>(`/api/apps/${appId}/statuses`, {
+  updateProjectStatuses(
+    projectId: number,
+    statuses: ProjectStatusInput[],
+  ): Promise<ProjectStatus[]> {
+    return request<ProjectStatus[]>(`/api/projects/${projectId}/statuses`, {
       method: "PUT",
       headers: adminJsonHeaders(),
       body: JSON.stringify({ statuses }),
@@ -227,31 +230,31 @@ export const api = {
     });
   },
 
-  createAppKind(
-    appId: number,
+  createProjectKind(
+    projectId: number,
     payload: { name: string; key: string },
   ): Promise<KindRecord> {
-    return request<KindRecord>(`/api/apps/${appId}/kinds`, {
+    return request<KindRecord>(`/api/projects/${projectId}/kinds`, {
       method: "POST",
       headers: adminJsonHeaders(),
       body: JSON.stringify(payload),
     });
   },
 
-  updateAppKind(
-    appId: number,
+  updateProjectKind(
+    projectId: number,
     kindId: number,
     patch: { name?: string; key?: string },
   ): Promise<KindRecord> {
-    return request<KindRecord>(`/api/apps/${appId}/kinds/${kindId}`, {
+    return request<KindRecord>(`/api/projects/${projectId}/kinds/${kindId}`, {
       method: "PATCH",
       headers: adminJsonHeaders(),
       body: JSON.stringify(patch),
     });
   },
 
-  deleteAppKind(appId: number, kindId: number): Promise<void> {
-    return request<void>(`/api/apps/${appId}/kinds/${kindId}`, {
+  deleteProjectKind(projectId: number, kindId: number): Promise<void> {
+    return request<void>(`/api/projects/${projectId}/kinds/${kindId}`, {
       method: "DELETE",
       headers: adminHeaders(),
     });

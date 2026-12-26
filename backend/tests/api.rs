@@ -174,13 +174,13 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         StatusCode::CONFLICT
     );
 
-    // Duplicate weight on app creation -> 409 with exact message.
+    // Duplicate weight on project creation -> 409 with exact message.
     let resp = send_admin(
         &app,
         Method::POST,
-        "/api/apps",
+        "/api/projects",
         Some(json!({
-            "name": "BadApp",
+            "name": "BadProject",
             "global_kind_ids": [bug_id],
             "statuses": [
                 { "status_id": new_id, "weight": 0 },
@@ -200,7 +200,7 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
     let resp = send_admin(
         &app,
         Method::POST,
-        "/api/apps",
+        "/api/projects",
         Some(json!({
             "name": "FitTrack",
             "global_kind_ids": [bug_id],
@@ -230,7 +230,7 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         send_admin(
             &app,
             Method::POST,
-            &format!("/api/apps/{ft_id}/statuses"),
+            &format!("/api/projects/{ft_id}/statuses"),
             Some(json!({ "name": "Triage", "key": "triage", "weight": 0 })),
         )
         .await
@@ -243,7 +243,7 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         send_admin(
             &app,
             Method::POST,
-            &format!("/api/apps/{ft_id}/statuses"),
+            &format!("/api/projects/{ft_id}/statuses"),
             Some(json!({ "name": "Done", "key": "done_local", "weight": 40 })),
         )
         .await
@@ -256,20 +256,20 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         send_admin(
             &app,
             Method::POST,
-            &format!("/api/apps/{ft_id}/statuses"),
+            &format!("/api/projects/{ft_id}/statuses"),
             Some(json!({ "name": "Triage", "key": "triage", "weight": 10 })),
         )
         .await,
     )
     .await;
     let triage_id = created["id"].as_i64().unwrap();
-    assert_eq!(created["scope"], "app");
+    assert_eq!(created["scope"], "project");
 
     // Ingest ticket, move to Done, rename Done -> Completed (key stays "done"), DELETE still works!
     assert_eq!(
         post_ingest(
             &app,
-            json!({ "app_id": ft_id, "kind_id": bug_id, "message": "crash" }),
+            json!({ "project_id": ft_id, "kind_id": bug_id, "message": "crash" }),
             1,
         )
         .await
@@ -316,7 +316,7 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         send_admin(
             &app,
             Method::PATCH,
-            &format!("/api/apps/{ft_id}/statuses/{triage_id}"),
+            &format!("/api/projects/{ft_id}/statuses/{triage_id}"),
             Some(json!({ "name": "Needs Triage", "weight": 15 })),
         )
         .await
@@ -327,7 +327,7 @@ async fn unified_statuses_global_and_local_with_unique_weights_and_names() {
         send_admin(
             &app,
             Method::DELETE,
-            &format!("/api/apps/{ft_id}/statuses/{triage_id}"),
+            &format!("/api/projects/{ft_id}/statuses/{triage_id}"),
             None,
         )
         .await
@@ -342,11 +342,11 @@ async fn kind_collision_and_dependency_guards() {
     let bug_id = global_kind_id(&app, "bug").await;
     let feedback_id = global_kind_id(&app, "feedback").await;
 
-    // Isolated app with 1 local kind (name + key) -> 201.
+    // Isolated project with 1 local kind (name + key) -> 201.
     let resp = send_admin(
         &app,
         Method::POST,
-        "/api/apps",
+        "/api/projects",
         Some(json!({
             "name": "MealLoop",
             "global_kind_ids": [bug_id],
@@ -362,7 +362,7 @@ async fn kind_collision_and_dependency_guards() {
         send_admin(
             &app,
             Method::POST,
-            &format!("/api/apps/{ml_id}/kinds"),
+            &format!("/api/projects/{ml_id}/kinds"),
             Some(json!({ "name": "Bug", "key": "bug_local" })),
         )
         .await
@@ -375,7 +375,7 @@ async fn kind_collision_and_dependency_guards() {
         send_admin(
             &app,
             Method::PATCH,
-            &format!("/api/apps/{ml_id}"),
+            &format!("/api/projects/{ml_id}"),
             Some(json!({ "global_kind_ids": [bug_id, feedback_id] })),
         )
         .await
@@ -385,7 +385,7 @@ async fn kind_collision_and_dependency_guards() {
     assert_eq!(
         post_ingest(
             &app,
-            json!({ "app_id": ml_id, "kind_id": feedback_id, "message": "yum" }),
+            json!({ "project_id": ml_id, "kind_id": feedback_id, "message": "yum" }),
             2,
         )
         .await
@@ -396,7 +396,7 @@ async fn kind_collision_and_dependency_guards() {
         send_admin(
             &app,
             Method::PATCH,
-            &format!("/api/apps/{ml_id}"),
+            &format!("/api/projects/{ml_id}"),
             Some(json!({ "global_kind_ids": [bug_id] })),
         )
         .await

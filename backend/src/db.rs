@@ -1,6 +1,9 @@
 use crate::{
     error::AppError,
-    models::{App, AppRow, AppStatus, AppStatusInput, AppStatusRow, Kind, KindRow, StatusRow},
+    models::{
+        Kind, KindRow, Project, ProjectRow, ProjectStatus, ProjectStatusInput, ProjectStatusRow,
+        StatusRow,
+    },
 };
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
@@ -48,35 +51,38 @@ pub async fn prune_old_tickets(pool: &SqlitePool, retention_days: u32) -> Result
     Ok(res.rows_affected())
 }
 
-pub async fn fetch_app_row(pool: &SqlitePool, app_id: i64) -> Result<Option<AppRow>, sqlx::Error> {
-    sqlx::query_as::<_, AppRow>("SELECT id, name, created_at FROM apps WHERE id = ?")
-        .bind(app_id)
+pub async fn fetch_project_row(
+    pool: &SqlitePool,
+    project_id: i64,
+) -> Result<Option<ProjectRow>, sqlx::Error> {
+    sqlx::query_as::<_, ProjectRow>("SELECT id, name, created_at FROM projects WHERE id = ?")
+        .bind(project_id)
         .fetch_optional(pool)
         .await
 }
 
-pub async fn list_kinds_for_app(
+pub async fn list_kinds_for_project(
     pool: &SqlitePool,
-    app_id: i64,
+    project_id: i64,
     effective: bool,
 ) -> Result<Vec<Kind>, sqlx::Error> {
     let rows = if !effective {
         sqlx::query_as::<_, KindRow>(
-            "SELECT id, app_id, name, key, created_at FROM kinds WHERE app_id = ? ORDER BY id ASC",
+            "SELECT id, project_id, name, key, created_at FROM kinds WHERE project_id = ? ORDER BY id ASC",
         )
-        .bind(app_id)
+        .bind(project_id)
         .fetch_all(pool)
         .await?
     } else {
         sqlx::query_as::<_, KindRow>(
-            "SELECT id, app_id, name, key, created_at
+            "SELECT id, project_id, name, key, created_at
              FROM kinds
-             WHERE app_id = ?
-                OR (app_id IS NULL AND id IN (SELECT kind_id FROM app_global_kinds WHERE app_id = ?))
+             WHERE project_id = ?
+                OR (project_id IS NULL AND id IN (SELECT kind_id FROM project_global_kinds WHERE project_id = ?))
              ORDER BY id ASC",
         )
-        .bind(app_id)
-        .bind(app_id)
+        .bind(project_id)
+        .bind(project_id)
         .fetch_all(pool)
         .await?
     };
@@ -84,97 +90,100 @@ pub async fn list_kinds_for_app(
     Ok(rows.into_iter().map(Kind::from).collect())
 }
 
-pub async fn list_statuses_for_app(
+pub async fn list_statuses_for_project(
     pool: &SqlitePool,
-    app_id: i64,
+    project_id: i64,
     effective: bool,
-) -> Result<Vec<AppStatus>, sqlx::Error> {
+) -> Result<Vec<ProjectStatus>, sqlx::Error> {
     let rows = if !effective {
-        sqlx::query_as::<_, AppStatusRow>(
-            "SELECT s.id, s.app_id, s.name, s.key, a.weight
-             FROM app_statuses a
-             JOIN statuses s ON s.id = a.status_id
-             WHERE a.app_id = ? AND s.app_id = ?
-             ORDER BY a.weight ASC, s.id ASC",
+        sqlx::query_as::<_, ProjectStatusRow>(
+            "SELECT s.id, s.project_id, s.name, s.key, p.weight
+             FROM project_statuses p
+             JOIN statuses s ON s.id = p.status_id
+             WHERE p.project_id = ? AND s.project_id = ?
+             ORDER BY p.weight ASC, s.id ASC",
         )
-        .bind(app_id)
-        .bind(app_id)
+        .bind(project_id)
+        .bind(project_id)
         .fetch_all(pool)
         .await?
     } else {
-        sqlx::query_as::<_, AppStatusRow>(
-            "SELECT s.id, s.app_id, s.name, s.key, a.weight
-             FROM app_statuses a
-             JOIN statuses s ON s.id = a.status_id
-             WHERE a.app_id = ?
-             ORDER BY a.weight ASC, s.id ASC",
+        sqlx::query_as::<_, ProjectStatusRow>(
+            "SELECT s.id, s.project_id, s.name, s.key, p.weight
+             FROM project_statuses p
+             JOIN statuses s ON s.id = p.status_id
+             WHERE p.project_id = ?
+             ORDER BY p.weight ASC, s.id ASC",
         )
-        .bind(app_id)
+        .bind(project_id)
         .fetch_all(pool)
         .await?
     };
 
-    Ok(rows.into_iter().map(AppStatus::from).collect())
+    Ok(rows.into_iter().map(ProjectStatus::from).collect())
 }
 
-pub async fn fetch_app_with_kinds(pool: &SqlitePool, app_id: i64) -> Result<Option<App>, AppError> {
-    let Some(app) = fetch_app_row(pool, app_id).await? else {
+pub async fn fetch_project_with_kinds(
+    pool: &SqlitePool,
+    project_id: i64,
+) -> Result<Option<Project>, AppError> {
+    let Some(project) = fetch_project_row(pool, project_id).await? else {
         return Ok(None);
     };
 
     let selected_rows: Vec<(i64,)> = sqlx::query_as(
-        "SELECT kind_id FROM app_global_kinds WHERE app_id = ? ORDER BY kind_id ASC",
+        "SELECT kind_id FROM project_global_kinds WHERE project_id = ? ORDER BY kind_id ASC",
     )
-    .bind(app_id)
+    .bind(project_id)
     .fetch_all(pool)
     .await?;
     let global_kind_ids: Vec<i64> = selected_rows.into_iter().map(|(id,)| id).collect();
-    let kinds = list_kinds_for_app(pool, app_id, true).await?;
-    let statuses = list_statuses_for_app(pool, app_id, true).await?;
+    let kinds = list_kinds_for_project(pool, project_id, true).await?;
+    let statuses = list_statuses_for_project(pool, project_id, true).await?;
 
-    Ok(Some(App {
-        id: app.id,
-        name: app.name,
+    Ok(Some(Project {
+        id: project.id,
+        name: project.name,
         global_kind_ids,
         kinds,
         statuses,
-        created_at: app.created_at,
+        created_at: project.created_at,
     }))
 }
 
-pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppError> {
-    let apps = sqlx::query_as::<_, AppRow>(
-        "SELECT id, name, created_at FROM apps ORDER BY name COLLATE NOCASE ASC, id ASC",
+pub async fn list_projects_with_kinds(pool: &SqlitePool) -> Result<Vec<Project>, AppError> {
+    let projects = sqlx::query_as::<_, ProjectRow>(
+        "SELECT id, name, created_at FROM projects ORDER BY name COLLATE NOCASE ASC, id ASC",
     )
     .fetch_all(pool)
     .await?;
 
     let all_kinds = sqlx::query_as::<_, KindRow>(
-        "SELECT id, app_id, name, key, created_at FROM kinds ORDER BY id ASC",
+        "SELECT id, project_id, name, key, created_at FROM kinds ORDER BY id ASC",
     )
     .fetch_all(pool)
     .await?;
 
     let links: Vec<(i64, i64)> =
-        sqlx::query_as("SELECT app_id, kind_id FROM app_global_kinds ORDER BY kind_id ASC")
+        sqlx::query_as("SELECT project_id, kind_id FROM project_global_kinds ORDER BY kind_id ASC")
             .fetch_all(pool)
             .await?;
 
     let status_rows: Vec<(i64, i64, Option<i64>, String, String, i64)> = sqlx::query_as(
-        "SELECT a.app_id, s.id, s.app_id, s.name, s.key, a.weight
-         FROM app_statuses a
-         JOIN statuses s ON s.id = a.status_id
-         ORDER BY a.weight ASC, s.id ASC",
+        "SELECT p.project_id, s.id, s.project_id, s.name, s.key, p.weight
+         FROM project_statuses p
+         JOIN statuses s ON s.id = p.status_id
+         ORDER BY p.weight ASC, s.id ASC",
     )
     .fetch_all(pool)
     .await?;
 
-    let mut out = Vec::with_capacity(apps.len());
-    for app in apps {
+    let mut out = Vec::with_capacity(projects.len());
+    for project in projects {
         let mut global_kind_ids = Vec::new();
         let mut selected = HashSet::new();
-        for (a_id, k_id) in &links {
-            if *a_id == app.id {
+        for (p_id, k_id) in &links {
+            if *p_id == project.id {
                 global_kind_ids.push(*k_id);
                 selected.insert(*k_id);
             }
@@ -182,7 +191,8 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
         let kinds = all_kinds
             .iter()
             .filter(|k| {
-                k.app_id == Some(app.id) || (k.app_id.is_none() && selected.contains(&k.id))
+                k.project_id == Some(project.id)
+                    || (k.project_id.is_none() && selected.contains(&k.id))
             })
             .cloned()
             .map(Kind::from)
@@ -190,11 +200,11 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
 
         let statuses = status_rows
             .iter()
-            .filter(|(a_id, _, _, _, _, _)| *a_id == app.id)
+            .filter(|(p_id, _, _, _, _, _)| *p_id == project.id)
             .map(|(_, id, owner_id, name, key, weight)| {
-                AppStatus::from(AppStatusRow {
+                ProjectStatus::from(ProjectStatusRow {
                     id: *id,
-                    app_id: *owner_id,
+                    project_id: *owner_id,
                     name: name.clone(),
                     key: key.clone(),
                     weight: *weight,
@@ -202,98 +212,99 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
             })
             .collect();
 
-        out.push(App {
-            id: app.id,
-            name: app.name,
+        out.push(Project {
+            id: project.id,
+            name: project.name,
             global_kind_ids,
             kinds,
             statuses,
-            created_at: app.created_at,
+            created_at: project.created_at,
         });
     }
 
     Ok(out)
 }
 
-/// Validates that `app_id` exists and `kind_id` is allowed for it, returning `(app_name, kind_name)`.
-pub async fn resolve_app_and_kind(
+/// Validates that `project_id` exists and `kind_id` is allowed for it, returning `(project_name, kind_name)`.
+pub async fn resolve_project_and_kind(
     pool: &SqlitePool,
-    app_id: i64,
+    project_id: i64,
     kind_id: i64,
 ) -> Result<(String, String), AppError> {
-    let app = fetch_app_row(pool, app_id)
+    let project = fetch_project_row(pool, project_id)
         .await?
-        .ok_or_else(|| AppError::bad_request("unknown app"))?;
+        .ok_or_else(|| AppError::bad_request("unknown project"))?;
 
     let kind = sqlx::query_as::<_, KindRow>(
-        "SELECT id, app_id, name, key, created_at FROM kinds WHERE id = ?",
+        "SELECT id, project_id, name, key, created_at FROM kinds WHERE id = ?",
     )
     .bind(kind_id)
     .fetch_optional(pool)
     .await?
-    .ok_or_else(|| AppError::bad_request("invalid kind for app"))?;
+    .ok_or_else(|| AppError::bad_request("invalid kind for project"))?;
 
-    let allowed = match kind.app_id {
-        Some(owner) => owner == app.id,
+    let allowed = match kind.project_id {
+        Some(owner) => owner == project.id,
         None => {
-            let row: Option<(i64,)> =
-                sqlx::query_as("SELECT 1 FROM app_global_kinds WHERE app_id = ? AND kind_id = ?")
-                    .bind(app.id)
-                    .bind(kind.id)
-                    .fetch_optional(pool)
-                    .await?;
+            let row: Option<(i64,)> = sqlx::query_as(
+                "SELECT 1 FROM project_global_kinds WHERE project_id = ? AND kind_id = ?",
+            )
+            .bind(project.id)
+            .bind(kind.id)
+            .fetch_optional(pool)
+            .await?;
             row.is_some()
         }
     };
     if !allowed {
-        return Err(AppError::bad_request("invalid kind for app"));
+        return Err(AppError::bad_request("invalid kind for project"));
     }
 
-    Ok((app.name, kind.name))
+    Ok((project.name, kind.name))
 }
 
-/// Verifies `status_id` is enabled for `app_id`, returning its name.
-pub async fn resolve_app_status(
+/// Verifies `status_id` is enabled for `project_id`, returning its name.
+pub async fn resolve_project_status(
     pool: &SqlitePool,
-    app_id: i64,
+    project_id: i64,
     status_id: i64,
 ) -> Result<String, AppError> {
     let row: Option<(String,)> = sqlx::query_as(
         "SELECT s.name
-         FROM app_statuses a
-         JOIN statuses s ON s.id = a.status_id
-         WHERE a.app_id = ? AND a.status_id = ?",
+         FROM project_statuses p
+         JOIN statuses s ON s.id = p.status_id
+         WHERE p.project_id = ? AND p.status_id = ?",
     )
-    .bind(app_id)
+    .bind(project_id)
     .bind(status_id)
     .fetch_optional(pool)
     .await?;
 
     row.map(|(name,)| name)
-        .ok_or_else(|| AppError::bad_request("status is not enabled for this app"))
+        .ok_or_else(|| AppError::bad_request("status is not enabled for this project"))
 }
 
-/// Returns the app's default (lowest-weight) enabled status `(id, name)`.
-pub async fn default_status_for_app(
+/// Returns the project's default (lowest-weight) enabled status `(id, name)`.
+pub async fn default_status_for_project(
     pool: &SqlitePool,
-    app_id: i64,
+    project_id: i64,
 ) -> Result<(i64, String), AppError> {
     let row: Option<(i64, String)> = sqlx::query_as(
         "SELECT s.id, s.name
-         FROM app_statuses a
-         JOIN statuses s ON s.id = a.status_id
-         WHERE a.app_id = ?
-         ORDER BY a.weight ASC, s.id ASC
+         FROM project_statuses p
+         JOIN statuses s ON s.id = p.status_id
+         WHERE p.project_id = ?
+         ORDER BY p.weight ASC, s.id ASC
          LIMIT 1",
     )
-    .bind(app_id)
+    .bind(project_id)
     .fetch_optional(pool)
     .await?;
 
-    row.ok_or_else(|| AppError::bad_request("app has no enabled statuses"))
+    row.ok_or_else(|| AppError::bad_request("project has no enabled statuses"))
 }
 
-/// Validates every ID in `ids` exists as a global kind (`app_id IS NULL`) and returns deduplicated IDs.
+/// Validates every ID in `ids` exists as a global kind (`project_id IS NULL`) and returns deduplicated IDs.
 pub async fn validate_global_kind_ids<'e, E>(executor: E, ids: &[i64]) -> Result<Vec<i64>, AppError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
@@ -305,7 +316,7 @@ where
     }
 
     let mut qb =
-        sqlx::QueryBuilder::new("SELECT COUNT(*) FROM kinds WHERE app_id IS NULL AND id IN (");
+        sqlx::QueryBuilder::new("SELECT COUNT(*) FROM kinds WHERE project_id IS NULL AND id IN (");
     let mut sep = qb.separated(", ");
     for id in &unique {
         sep.push_bind(*id);
@@ -320,10 +331,10 @@ where
     Ok(unique)
 }
 
-/// Ensures no local kind on `app_id` collides by name or key with any selected global kind.
+/// Ensures no local kind on `project_id` collides by name or key with any selected global kind.
 pub async fn check_no_kind_collision<'e, E>(
     executor: E,
-    app_id: i64,
+    project_id: i64,
     global_ids: &[i64],
 ) -> Result<(), AppError>
 where
@@ -335,10 +346,10 @@ where
     let mut qb = sqlx::QueryBuilder::new(
         "SELECT g.name
          FROM kinds g
-         JOIN kinds l ON l.app_id = ",
+         JOIN kinds l ON l.project_id = ",
     );
-    qb.push_bind(app_id);
-    qb.push(" AND (l.name = g.name OR l.key = g.key) WHERE g.app_id IS NULL AND g.id IN (");
+    qb.push_bind(project_id);
+    qb.push(" AND (l.name = g.name OR l.key = g.key) WHERE g.project_id IS NULL AND g.id IN (");
     let mut sep = qb.separated(", ");
     for id in global_ids {
         sep.push_bind(*id);
@@ -347,7 +358,7 @@ where
     let hit: Option<(String,)> = qb.build_query_as().fetch_optional(executor).await?;
     if let Some((name,)) = hit {
         return Err(AppError::conflict(format!(
-            "kind '{name}' conflicts with an existing local kind name or key on this app"
+            "kind '{name}' conflicts with an existing local kind name or key on this project"
         )));
     }
     Ok(())
@@ -362,19 +373,19 @@ fn format_names(names: &[String]) -> String {
     }
 }
 
-/// Validates enabled statuses for an app: >= 1, unique IDs, all exist and belong to global or `app_id`,
-/// unique `name`/`key` across the app's enabled set, and unique `weight`.
-pub async fn validate_app_statuses<'e, E>(
+/// Validates enabled statuses for a project: >= 1, unique IDs, all exist and belong to global or `project_id`,
+/// unique `name`/`key` across the project's enabled set, and unique `weight`.
+pub async fn validate_project_statuses<'e, E>(
     executor: E,
-    app_id: Option<i64>,
-    inputs: &[AppStatusInput],
-) -> Result<Vec<AppStatusInput>, AppError>
+    project_id: Option<i64>,
+    inputs: &[ProjectStatusInput],
+) -> Result<Vec<ProjectStatusInput>, AppError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
     if inputs.is_empty() {
         return Err(AppError::bad_request(
-            "select at least 1 status for the app",
+            "select at least 1 status for the project",
         ));
     }
 
@@ -386,7 +397,7 @@ where
     }
 
     let mut qb = sqlx::QueryBuilder::new(
-        "SELECT id, app_id, name, key, default_weight FROM statuses WHERE id IN (",
+        "SELECT id, project_id, name, key, default_weight FROM statuses WHERE id IN (",
     );
     let mut sep = qb.separated(", ");
     for item in inputs {
@@ -404,13 +415,15 @@ where
     let mut names_by_id = HashMap::new();
 
     for row in rows {
-        let allowed = match (row.app_id, app_id) {
+        let allowed = match (row.project_id, project_id) {
             (None, _) => true,
             (Some(owner), Some(target)) => owner == target,
             (Some(_), None) => false,
         };
         if !allowed {
-            return Err(AppError::bad_request("status does not belong to this app"));
+            return Err(AppError::bad_request(
+                "status does not belong to this project",
+            ));
         }
         if !seen_names.insert(row.name.to_lowercase()) {
             return Err(AppError::conflict(format!(
@@ -446,17 +459,17 @@ where
     Ok(inputs.to_vec())
 }
 
-/// Total distinct kind rows linked to an app (selected globals + app-scoped).
-pub async fn count_app_kinds<'e, E>(executor: E, app_id: i64) -> Result<i64, sqlx::Error>
+/// Total distinct kind rows linked to a project (selected globals + project-scoped).
+pub async fn count_project_kinds<'e, E>(executor: E, project_id: i64) -> Result<i64, sqlx::Error>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
 {
     let (count,): (i64,) = sqlx::query_as(
-        "SELECT (SELECT COUNT(*) FROM app_global_kinds WHERE app_id = ?)
-              + (SELECT COUNT(*) FROM kinds WHERE app_id = ?)",
+        "SELECT (SELECT COUNT(*) FROM project_global_kinds WHERE project_id = ?)
+              + (SELECT COUNT(*) FROM kinds WHERE project_id = ?)",
     )
-    .bind(app_id)
-    .bind(app_id)
+    .bind(project_id)
+    .bind(project_id)
     .fetch_one(executor)
     .await?;
     Ok(count)

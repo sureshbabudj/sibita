@@ -2,7 +2,12 @@ import { AlertTriangleIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import type { AppStatus, AppStatusInput, LocalStatusInput, StatusRecord } from "@/types";
+import type {
+  LocalStatusInput,
+  ProjectStatus,
+  ProjectStatusInput,
+  StatusRecord,
+} from "@/types";
 
 export interface WeightValidation {
   conflictedIds: Set<number>;
@@ -19,7 +24,7 @@ function formatNames(names: string[]): string {
 
 /** Validates enabled global + local statuses: >=1 and unique weights. */
 export function validateStatusWeights(
-  selected: AppStatusInput[],
+  selected: ProjectStatusInput[],
   availableStatuses: { id: number; name: string }[],
   localStatuses: LocalStatusInput[] = [],
 ): WeightValidation {
@@ -67,7 +72,7 @@ export function validateStatusWeights(
   };
 }
 
-export function AppStatusesPicker({
+export function ProjectStatusesPicker({
   globalStatuses,
   existingLocalStatuses = [],
   draftLocalStatuses = [],
@@ -75,10 +80,10 @@ export function AppStatusesPicker({
   onChange,
 }: {
   globalStatuses: StatusRecord[];
-  existingLocalStatuses?: AppStatus[];
+  existingLocalStatuses?: ProjectStatus[];
   draftLocalStatuses?: LocalStatusInput[];
-  selected: AppStatusInput[];
-  onChange: (next: AppStatusInput[]) => void;
+  selected: ProjectStatusInput[];
+  onChange: (next: ProjectStatusInput[]) => void;
 }) {
   const selectedMap = new Map(selected.map((s) => [s.status_id, s.weight]));
   const allRows = [
@@ -94,7 +99,7 @@ export function AppStatusesPicker({
       name: s.name,
       key: s.key,
       defaultWeight: s.weight,
-      scope: "app" as const,
+      scope: "project" as const,
     })),
   ];
 
@@ -169,7 +174,7 @@ export function AppStatusesPicker({
                       type="checkbox"
                       aria-label={`Enable ${status.name}`}
                       checked={enabled}
-                      disabled={status.scope === "app"}
+                      disabled={status.scope === "project"}
                       onChange={() => toggle(status.id, status.defaultWeight)}
                     />
                   </td>
@@ -181,7 +186,7 @@ export function AppStatusesPicker({
                   </td>
                   <td className="px-3 py-2">
                     <Badge
-                      variant={status.scope === "app" ? "default" : "outline"}
+                      variant={status.scope === "project" ? "default" : "outline"}
                       className="text-[10px]"
                     >
                       {status.scope}
@@ -223,7 +228,7 @@ export function AppStatusesPicker({
 
       {selected.length + draftLocalStatuses.length === 0 && (
         <p role="alert" className="text-xs text-alert-400">
-          Select at least 1 status for this app.
+          Select at least 1 status for this project.
         </p>
       )}
 

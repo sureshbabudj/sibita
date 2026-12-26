@@ -8,7 +8,7 @@ const NOTIFY_QUEUE_CAPACITY: usize = 100;
 
 #[derive(Debug, Clone)]
 pub struct TicketNotification {
-    pub app: String,
+    pub project: String,
     pub kind: String,
     pub status: String,
     pub priority: TicketPriority,
@@ -76,7 +76,7 @@ impl Notifier {
 pub fn format_discord_message(n: &TicketNotification) -> String {
     let content = format!(
         "**[{}]** `{}` ({} / {})\n**From:** {} ({})\n{}",
-        n.app,
+        n.project,
         n.kind,
         n.status,
         n.priority.as_str(),
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn discord_message_truncates_utf8_safely() {
         let n = TicketNotification {
-            app: "FitTrack".into(),
+            project: "FitTrack".into(),
             kind: "bug".into(),
             status: "New".into(),
             priority: TicketPriority::Normal,

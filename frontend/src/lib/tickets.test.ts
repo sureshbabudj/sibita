@@ -4,8 +4,8 @@ import type { Ticket } from "@/types";
 
 const base: Ticket = {
   id: 1,
-  app_id: 10,
-  app_name: "FitTrack",
+  project_id: 10,
+  project_name: "FitTrack",
   kind_id: 3,
   kind_name: "Bug",
   kind_key: "bug",
@@ -44,11 +44,16 @@ describe("ticket helpers", () => {
     expect(isOpen(make({ status_key: "done", status_name: "Completed" }))).toBe(false);
   });
 
-  it("counts open tickets globally and per app ID", () => {
+  it("counts open tickets globally and per project ID", () => {
     const tickets = [
-      make({ id: 1, app_id: 10, status_key: "new" }),
-      make({ id: 2, app_id: 10, status_key: "done" }),
-      make({ id: 3, app_id: 20, app_name: "MealLoop", status_key: "in_progress" }),
+      make({ id: 1, project_id: 10, status_key: "new" }),
+      make({ id: 2, project_id: 10, status_key: "done" }),
+      make({
+        id: 3,
+        project_id: 20,
+        project_name: "MealLoop",
+        status_key: "in_progress",
+      }),
     ];
     expect(openCount(tickets)).toBe(2);
     expect(openCount(tickets, 10)).toBe(1);

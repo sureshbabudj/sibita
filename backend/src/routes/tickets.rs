@@ -24,18 +24,18 @@ pub async fn list_tickets(
     check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
 
     let mut qb = QueryBuilder::new(
-        "SELECT t.id, t.app_id, a.name AS app_name,
+        "SELECT t.id, t.project_id, p.name AS project_name,
                 t.kind_id, k.name AS kind_name, k.key AS kind_key,
                 t.status_id, s.name AS status_name, s.key AS status_key,
                 t.name, t.email, t.message, t.priority, t.created_at
          FROM tickets t
-         JOIN apps a ON a.id = t.app_id
+         JOIN projects p ON p.id = t.project_id
          JOIN kinds k ON k.id = t.kind_id
          JOIN statuses s ON s.id = t.status_id
          WHERE 1=1",
     );
-    if let Some(app_id) = params.app_id {
-        qb.push(" AND t.app_id = ").push_bind(app_id);
+    if let Some(project_id) = params.project_id {
+        qb.push(" AND t.project_id = ").push_bind(project_id);
     }
     if let Some(kind_id) = params.kind_id {
         qb.push(" AND t.kind_id = ").push_bind(kind_id);
@@ -71,29 +71,29 @@ pub async fn update_ticket(
 ) -> Result<StatusCode, AppError> {
     check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
 
-    if body.app_id.is_some() || body.kind_id.is_some() || body.status_id.is_some() {
-        let (cur_app_id, cur_kind_id, cur_status_id): (i64, i64, i64) =
-            sqlx::query_as("SELECT app_id, kind_id, status_id FROM tickets WHERE id = ?")
+    if body.project_id.is_some() || body.kind_id.is_some() || body.status_id.is_some() {
+        let (cur_project_id, cur_kind_id, cur_status_id): (i64, i64, i64) =
+            sqlx::query_as("SELECT project_id, kind_id, status_id FROM tickets WHERE id = ?")
                 .bind(id)
                 .fetch_optional(&state.db)
                 .await?
                 .ok_or(AppError::NotFound)?;
 
-        let next_app_id = body.app_id.unwrap_or(cur_app_id);
+        let next_project_id = body.project_id.unwrap_or(cur_project_id);
         let next_kind_id = body.kind_id.unwrap_or(cur_kind_id);
         let next_status_id = body.status_id.unwrap_or(cur_status_id);
 
-        if body.app_id.is_some() || body.kind_id.is_some() {
-            db::resolve_app_and_kind(&state.db, next_app_id, next_kind_id).await?;
+        if body.project_id.is_some() || body.kind_id.is_some() {
+            db::resolve_project_and_kind(&state.db, next_project_id, next_kind_id).await?;
         }
-        if body.app_id.is_some() || body.status_id.is_some() {
-            db::resolve_app_status(&state.db, next_app_id, next_status_id).await?;
+        if body.project_id.is_some() || body.status_id.is_some() {
+            db::resolve_project_status(&state.db, next_project_id, next_status_id).await?;
         }
     }
 
     let res = sqlx::query(
         "UPDATE tickets SET
-            app_id = COALESCE(?, app_id),
+            project_id = COALESCE(?, project_id),
             kind_id = COALESCE(?, kind_id),
             status_id = COALESCE(?, status_id),
             name = COALESCE(?, name),
@@ -103,7 +103,7 @@ pub async fn update_ticket(
             priority_rank = COALESCE(?, priority_rank)
          WHERE id = ?",
     )
-    .bind(body.app_id)
+    .bind(body.project_id)
     .bind(body.kind_id)
     .bind(body.status_id)
     .bind(body.name.map(|s| trim_cap(&s, 100)))

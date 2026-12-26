@@ -13,12 +13,12 @@ import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { Theme } from "@/hooks/useTheme";
-import type { AppRecord, KindRecord, Ticket } from "@/types";
+import type { KindRecord, ProjectRecord, Ticket } from "@/types";
 
 export function GlobalSearch({
   open,
   onOpenChange,
-  apps,
+  projects,
   globalKinds,
   tickets,
   theme,
@@ -26,7 +26,7 @@ export function GlobalSearch({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   globalKinds: KindRecord[];
   tickets: Ticket[];
   theme: Theme;
@@ -59,7 +59,7 @@ export function GlobalSearch({
       : tickets.filter((t) =>
           [
             String(t.id),
-            t.app_name,
+            t.project_name,
             t.kind_name,
             t.kind_key,
             t.status_name,
@@ -73,27 +73,38 @@ export function GlobalSearch({
     return list.slice(0, 6);
   }, [tickets, q]);
 
-  const matchedApps = useMemo(
+  const matchedProjects = useMemo(
     () =>
       !q
-        ? apps.slice(0, 4)
-        : apps.filter((a) => a.name.toLowerCase().includes(q)).slice(0, 5),
-    [apps, q],
+        ? projects.slice(0, 4)
+        : projects.filter((p) => p.name.toLowerCase().includes(q)).slice(0, 5),
+    [projects, q],
   );
 
   const matchedKinds = useMemo(() => {
-    const all: { id: number; name: string; key: string; scopeLabel: string; appId: number | null }[] =
-      globalKinds.map((k) => ({
-        id: k.id,
-        name: k.name,
-        key: k.key,
-        scopeLabel: "global",
-        appId: null,
-      }));
-    for (const app of apps) {
-      for (const k of app.kinds) {
-        if (k.scope === "app") {
-          all.push({ id: k.id, name: k.name, key: k.key, scopeLabel: app.name, appId: app.id });
+    const all: {
+      id: number;
+      name: string;
+      key: string;
+      scopeLabel: string;
+      projectId: number | null;
+    }[] = globalKinds.map((k) => ({
+      id: k.id,
+      name: k.name,
+      key: k.key,
+      scopeLabel: "global",
+      projectId: null,
+    }));
+    for (const project of projects) {
+      for (const k of project.kinds) {
+        if (k.scope === "project") {
+          all.push({
+            id: k.id,
+            name: k.name,
+            key: k.key,
+            scopeLabel: project.name,
+            projectId: project.id,
+          });
         }
       }
     }
@@ -107,7 +118,7 @@ export function GlobalSearch({
               k.scopeLabel.toLowerCase().includes(q),
           )
           .slice(0, 5);
-  }, [apps, globalKinds, q]);
+  }, [projects, globalKinds, q]);
 
   const go = (to: string) => {
     handleOpenChange(false);
@@ -124,7 +135,7 @@ export function GlobalSearch({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tickets, apps, kinds…"
+            placeholder="Search tickets, projects, kinds…"
             aria-label="Global search"
             autoFocus
             className="w-full bg-transparent text-sm text-ink-50 placeholder:text-ink-400 focus:outline-none"
@@ -156,28 +167,28 @@ export function GlobalSearch({
                     {t.message || t.name || "Untitled issue"}
                   </span>
                   <Badge variant="outline" className="text-[10px]">
-                    {t.app_name}
+                    {t.project_name}
                   </Badge>
                 </button>
               ))
             )}
           </Section>
 
-          <Section title="Apps">
-            {matchedApps.length === 0 ? (
+          <Section title="Projects">
+            {matchedProjects.length === 0 ? (
               <p className="px-2 py-2 text-xs text-ink-400">No matches</p>
             ) : (
-              matchedApps.map((app) => (
+              matchedProjects.map((project) => (
                 <button
-                  key={app.id}
+                  key={project.id}
                   type="button"
-                  onClick={() => go(`/tickets?app_id=${app.id}`)}
+                  onClick={() => go(`/tickets?project_id=${project.id}`)}
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-ink-850"
                 >
                   <FolderIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
-                  <span className="flex-1 text-ink-100">{app.name}</span>
+                  <span className="flex-1 text-ink-100">{project.name}</span>
                   <span className="font-mono text-[11px] text-ink-400">
-                    {app.kinds.length} kinds
+                    {project.kinds.length} kinds
                   </span>
                 </button>
               ))
@@ -190,16 +201,16 @@ export function GlobalSearch({
             ) : (
               matchedKinds.map((k) => (
                 <button
-                  key={`${k.appId ?? "g"}-${k.id}`}
+                  key={`${k.projectId ?? "g"}-${k.id}`}
                   type="button"
                   onClick={() =>
-                    go(k.appId ? `/kinds?app_id=${k.appId}` : "/kinds")
+                    go(k.projectId ? `/kinds?project_id=${k.projectId}` : "/kinds")
                   }
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-ink-850"
                 >
                   <TagIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
                   <span className="flex-1 text-ink-100">{k.name}</span>
-                  <Badge variant={k.appId ? "default" : "outline"} className="text-[10px]">
+                  <Badge variant={k.projectId ? "default" : "outline"} className="text-[10px]">
                     {k.scopeLabel}
                   </Badge>
                 </button>
@@ -218,11 +229,11 @@ export function GlobalSearch({
             </button>
             <button
               type="button"
-              onClick={() => go("/apps/new")}
+              onClick={() => go("/projects/new")}
               className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-ink-100 transition-colors hover:bg-ink-850"
             >
               <LayersIcon className="size-4 text-signal-500" aria-hidden />
-              New app
+              New project
             </button>
             <button
               type="button"

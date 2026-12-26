@@ -6,8 +6,8 @@ import type { Ticket } from "@/types";
 
 const ticket: Ticket = {
   id: 42,
-  app_id: 1,
-  app_name: "FitTrack",
+  project_id: 1,
+  project_name: "FitTrack",
   kind_id: 3,
   kind_name: "Bug",
   kind_key: "bug",

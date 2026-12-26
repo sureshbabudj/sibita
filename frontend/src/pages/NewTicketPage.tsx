@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { WizardShell } from "@/components/WizardShell";
 import { Badge } from "@/components/ui/badge";
@@ -14,44 +14,48 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api } from "@/lib/api";
-import type { AppRecord } from "@/types";
+import type { ProjectRecord } from "@/types";
 
 export function NewTicketPage({
-  apps,
+  projects,
   onCreated,
 }: {
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   onCreated: () => void;
 }) {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [appId, setAppId] = useState("");
+  const [projectId, setProjectId] = useState(() => params.get("project_id") ?? "");
   const [kindId, setKindId] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
 
-  const activeApp = apps.find((a) => String(a.id) === appId) ?? apps[0];
-  const kinds = activeApp?.kinds ?? [];
+  const activeProject =
+    projects.find((p) => String(p.id) === projectId) ?? projects[0];
+  const kinds = activeProject?.kinds ?? [];
   const activeKind = kinds.find((k) => String(k.id) === kindId) ?? kinds[0];
 
-  const handleAppChange = (nextId: string) => {
-    setAppId(nextId);
-    const nextApp = apps.find((a) => String(a.id) === nextId);
-    setKindId(nextApp?.kinds[0] ? String(nextApp.kinds[0].id) : "");
+  const handleProjectChange = (nextId: string) => {
+    setProjectId(nextId);
+    const nextProject = projects.find((p) => String(p.id) === nextId);
+    setKindId(nextProject?.kinds[0] ? String(nextProject.kinds[0].id) : "");
   };
 
   const canNext =
-    step === 0 ? Boolean(activeApp && activeKind) : Boolean(activeApp && activeKind);
+    step === 0
+      ? Boolean(activeProject && activeKind)
+      : Boolean(activeProject && activeKind);
 
   const submit = async () => {
-    if (!activeApp || !activeKind) return;
+    if (!activeProject || !activeKind) return;
     setSubmitting(true);
     try {
       await api.ingestTicket(
         {
-          app_id: activeApp.id,
+          project_id: activeProject.id,
           kind_id: activeKind.id,
           name,
           email,
@@ -86,7 +90,7 @@ export function NewTicketPage({
       subtitle="Submits through /ingest just like a landing page integration."
       backTo="/tickets"
       backLabel="Back to tickets"
-      steps={["App & kind", "Details", "Review"]}
+      steps={["Project & kind", "Details", "Review"]}
       step={step}
       canNext={canNext}
       submitting={submitting}
@@ -97,29 +101,29 @@ export function NewTicketPage({
     >
       {step === 0 && (
         <>
-          {apps.length === 0 ? (
+          {projects.length === 0 ? (
             <p className="text-sm text-ink-300">
-              No apps exist yet.{" "}
-              <Link to="/apps/new" className="text-signal-300 underline">
-                Create an app first
+              No projects exist yet.{" "}
+              <Link to="/projects/new" className="text-signal-300 underline">
+                Create a project first
               </Link>
               .
             </p>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
-                <Label>App</Label>
+                <Label>Project</Label>
                 <Select
-                  value={activeApp ? String(activeApp.id) : ""}
-                  onValueChange={handleAppChange}
+                  value={activeProject ? String(activeProject.id) : ""}
+                  onValueChange={handleProjectChange}
                 >
-                  <SelectTrigger aria-label="App">
-                    <SelectValue placeholder="Select app" />
+                  <SelectTrigger aria-label="Project">
+                    <SelectValue placeholder="Select project" />
                   </SelectTrigger>
                   <SelectContent>
-                    {apps.map((a) => (
-                      <SelectItem key={a.id} value={String(a.id)}>
-                        {a.name}
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        {p.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -146,14 +150,14 @@ export function NewTicketPage({
               </div>
             </div>
           )}
-          {activeApp && kinds.length === 0 && (
+          {activeProject && kinds.length === 0 && (
             <p className="text-xs text-alert-400">
-              {activeApp.name} has no kinds yet.{" "}
+              {activeProject.name} has no kinds yet.{" "}
               <Link
-                to={`/kinds/new?app_id=${activeApp.id}`}
+                to={`/kinds/new?project_id=${activeProject.id}`}
                 className="underline hover:text-alert-300"
               >
-                Create a kind for {activeApp.name}
+                Create a kind for {activeProject.name}
               </Link>
               .
             </p>
@@ -197,13 +201,15 @@ export function NewTicketPage({
         </>
       )}
 
-      {step === 2 && activeApp && activeKind && (
+      {step === 2 && activeProject && activeKind && (
         <dl className="space-y-3 text-sm">
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">
-            <dt className="text-ink-400">App</dt>
+            <dt className="text-ink-400">Project</dt>
             <dd className="font-medium text-ink-100">
-              {activeApp.name}{" "}
-              <span className="font-mono text-xs text-ink-400">#{activeApp.id}</span>
+              {activeProject.name}{" "}
+              <span className="font-mono text-xs text-ink-400">
+                #{activeProject.id}
+              </span>
             </dd>
           </div>
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">

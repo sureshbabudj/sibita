@@ -1,9 +1,9 @@
-/** Mirrors backend `App`, `Kind`, `Status`, and `Ticket` models. */
-export type Scope = "global" | "app";
+/** Mirrors backend `Project`, `Kind`, `Status`, and `Ticket` models. */
+export type Scope = "global" | "project";
 
 export interface KindRecord {
   id: number;
-  app_id: number | null;
+  project_id: number | null;
   name: string;
   key: string;
   scope: Scope;
@@ -12,23 +12,23 @@ export interface KindRecord {
 
 export interface StatusRecord {
   id: number;
-  app_id: number | null;
+  project_id: number | null;
   name: string;
   key: string;
   default_weight: number;
   scope: Scope;
 }
 
-export interface AppStatus {
+export interface ProjectStatus {
   id: number;
-  app_id: number | null;
+  project_id: number | null;
   name: string;
   key: string;
   weight: number;
   scope: Scope;
 }
 
-export interface AppStatusInput {
+export interface ProjectStatusInput {
   status_id: number;
   weight: number;
 }
@@ -44,19 +44,19 @@ export interface LocalStatusInput {
   weight: number;
 }
 
-export interface AppRecord {
+export interface ProjectRecord {
   id: number;
   name: string;
   global_kind_ids: number[];
   kinds: KindRecord[];
-  statuses: AppStatus[];
+  statuses: ProjectStatus[];
   created_at: string;
 }
 
 export interface Ticket {
   id: number;
-  app_id: number;
-  app_name: string;
+  project_id: number;
+  project_name: string;
   kind_id: number;
   kind_name: string;
   kind_key: string;
@@ -75,7 +75,7 @@ export type TicketPriority = "low" | "normal" | "high";
 export const PRIORITIES: TicketPriority[] = ["low", "normal", "high"];
 
 export interface TicketPatch {
-  app_id?: number;
+  project_id?: number;
   kind_id?: number;
   status_id?: number;
   name?: string;
@@ -85,7 +85,7 @@ export interface TicketPatch {
 }
 
 export interface IngestPayload {
-  app_id: number;
+  project_id: number;
   kind_id: number;
   name: string;
   email: string;

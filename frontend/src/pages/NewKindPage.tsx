@@ -14,46 +14,49 @@ import {
 } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { slugifyKey, type AppRecord } from "@/types";
+import { slugifyKey, type ProjectRecord } from "@/types";
 
 export function NewKindPage({
-  apps,
+  projects,
   onCreated,
 }: {
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   onCreated: () => void;
 }) {
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const preselectedAppId = params.get("app_id");
+  const preselectedProjectId = params.get("project_id");
 
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [scope, setScope] = useState<"global" | "app">(
-    preselectedAppId ? "app" : "global",
+  const [scope, setScope] = useState<"global" | "project">(
+    preselectedProjectId ? "project" : "global",
   );
-  const [appId, setAppId] = useState(
-    preselectedAppId ?? (apps[0] ? String(apps[0].id) : ""),
+  const [projectId, setProjectId] = useState(
+    preselectedProjectId ?? (projects[0] ? String(projects[0].id) : ""),
   );
   const [name, setName] = useState("");
   const [key, setKey] = useState("");
   const [keyTouched, setKeyTouched] = useState(false);
 
-  const selectedApp = apps.find((a) => String(a.id) === appId) ?? apps[0];
+  const selectedProject =
+    projects.find((p) => String(p.id) === projectId) ?? projects[0];
   const canNext =
     step === 0
-      ? scope === "global" || Boolean(selectedApp)
+      ? scope === "global" || Boolean(selectedProject)
       : name.trim().length > 0 && key.trim().length > 0;
 
   const backTo =
-    scope === "app" && selectedApp ? `/kinds?app_id=${selectedApp.id}` : "/kinds";
+    scope === "project" && selectedProject
+      ? `/kinds?project_id=${selectedProject.id}`
+      : "/kinds";
 
   const submit = async () => {
     setSubmitting(true);
     try {
       const payload = { name: name.trim(), key: key.trim() };
-      if (scope === "app" && selectedApp) {
-        await api.createAppKind(selectedApp.id, payload);
+      if (scope === "project" && selectedProject) {
+        await api.createProjectKind(selectedProject.id, payload);
       } else {
         await api.createGlobalKind(payload);
       }
@@ -70,7 +73,7 @@ export function NewKindPage({
   return (
     <WizardShell
       title="New kind"
-      subtitle="Add a global default kind or scope it strictly to one app."
+      subtitle="Add a global default kind or scope it strictly to one project."
       backTo={backTo}
       backLabel="Back to kinds"
       steps={["Scope", "Details", "Review"]}
@@ -98,50 +101,50 @@ export function NewKindPage({
             >
               <p className="text-sm font-medium text-ink-100">Global default</p>
               <p className="mt-1 text-xs text-ink-400">
-                Reusable across any app that selects it.
+                Reusable across any project that selects it.
               </p>
             </button>
             <button
               type="button"
-              onClick={() => setScope("app")}
-              aria-pressed={scope === "app"}
+              onClick={() => setScope("project")}
+              aria-pressed={scope === "project"}
               className={cn(
                 "rounded-lg border p-4 text-left transition-colors",
-                scope === "app"
+                scope === "project"
                   ? "border-signal-500 bg-signal-500/10"
                   : "border-ink-700 bg-ink-950/60 hover:border-ink-600",
               )}
             >
-              <p className="text-sm font-medium text-ink-100">App-specific</p>
+              <p className="text-sm font-medium text-ink-100">Project-specific</p>
               <p className="mt-1 text-xs text-ink-400">
-                Scoped strictly to one app.
+                Scoped strictly to one project.
               </p>
             </button>
           </div>
 
-          {scope === "app" &&
-            (apps.length === 0 ? (
+          {scope === "project" &&
+            (projects.length === 0 ? (
               <p className="text-xs text-alert-400">
-                No apps exist yet.{" "}
-                <Link to="/apps/new" className="underline">
-                  Create an app first
+                No projects exist yet.{" "}
+                <Link to="/projects/new" className="underline">
+                  Create a project first
                 </Link>
                 .
               </p>
             ) : (
               <div className="space-y-1.5">
-                <Label>App</Label>
+                <Label>Project</Label>
                 <Select
-                  value={selectedApp ? String(selectedApp.id) : ""}
-                  onValueChange={setAppId}
+                  value={selectedProject ? String(selectedProject.id) : ""}
+                  onValueChange={setProjectId}
                 >
-                  <SelectTrigger aria-label="Target app">
-                    <SelectValue placeholder="Select app" />
+                  <SelectTrigger aria-label="Target project">
+                    <SelectValue placeholder="Select project" />
                   </SelectTrigger>
                   <SelectContent>
-                    {apps.map((a) => (
-                      <SelectItem key={a.id} value={String(a.id)}>
-                        {a.name}
+                    {projects.map((p) => (
+                      <SelectItem key={p.id} value={String(p.id)}>
+                        {p.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -190,13 +193,15 @@ export function NewKindPage({
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">
             <dt className="text-ink-400">Scope</dt>
             <dd>
-              <Badge variant={scope === "app" ? "default" : "outline"}>{scope}</Badge>
+              <Badge variant={scope === "project" ? "default" : "outline"}>
+                {scope}
+              </Badge>
             </dd>
           </div>
-          {scope === "app" && selectedApp && (
+          {scope === "project" && selectedProject && (
             <div className="flex items-center justify-between border-b border-ink-800 pb-2">
-              <dt className="text-ink-400">App</dt>
-              <dd className="font-medium text-ink-100">{selectedApp.name}</dd>
+              <dt className="text-ink-400">Project</dt>
+              <dd className="font-medium text-ink-100">{selectedProject.name}</dd>
             </div>
           )}
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">

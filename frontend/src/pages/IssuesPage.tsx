@@ -30,31 +30,31 @@ import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
-  AppRecord,
   KindRecord,
+  ProjectRecord,
   StatusRecord,
   Ticket,
   TicketPatch,
   TicketPriority,
 } from "@/types";
 
-type SortKey = "priority" | "newest" | "oldest" | "app";
+type SortKey = "priority" | "newest" | "oldest" | "project";
 
 export function IssuesPage({
   secret,
-  apps,
+  projects,
   globalKinds,
   globalStatuses,
 }: {
   secret: string;
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   globalKinds: KindRecord[];
   globalStatuses: StatusRecord[];
 }) {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
 
-  const appFilter = params.get("app_id") ?? "all";
+  const projectFilter = params.get("project_id") ?? "all";
   const kindFilter = params.get("kind_id") ?? "all";
   const statusFilter = params.get("status_id") ?? "all";
   const priorityFilter = params.get("priority") ?? "all";
@@ -82,35 +82,39 @@ export function IssuesPage({
   });
 
   const allKinds = useMemo(() => {
-    if (appFilter !== "all") {
-      return apps.find((a) => String(a.id) === appFilter)?.kinds ?? [];
+    if (projectFilter !== "all") {
+      return projects.find((p) => String(p.id) === projectFilter)?.kinds ?? [];
     }
     const map = new Map<number, KindRecord>();
     for (const k of globalKinds) map.set(k.id, k);
-    for (const a of apps) {
-      for (const k of a.kinds) map.set(k.id, k);
+    for (const p of projects) {
+      for (const k of p.kinds) map.set(k.id, k);
     }
     return [...map.values()];
-  }, [apps, globalKinds, appFilter]);
+  }, [projects, globalKinds, projectFilter]);
 
   const filterStatuses = useMemo(() => {
-    if (appFilter !== "all") {
-      return apps.find((a) => String(a.id) === appFilter)?.statuses ?? [];
+    if (projectFilter !== "all") {
+      return projects.find((p) => String(p.id) === projectFilter)?.statuses ?? [];
     }
-    return globalStatuses.map((s) => ({ id: s.id, name: s.name, weight: s.default_weight }));
-  }, [apps, globalStatuses, appFilter]);
+    return globalStatuses.map((s) => ({
+      id: s.id,
+      name: s.name,
+      weight: s.default_weight,
+    }));
+  }, [projects, globalStatuses, projectFilter]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = (ticketsQuery.data ?? []).filter((t) => {
-      if (appFilter !== "all" && String(t.app_id) !== appFilter) return false;
+      if (projectFilter !== "all" && String(t.project_id) !== projectFilter) return false;
       if (kindFilter !== "all" && String(t.kind_id) !== kindFilter) return false;
       if (statusFilter !== "all" && String(t.status_id) !== statusFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (q) {
         const hay = [
           String(t.id),
-          t.app_name,
+          t.project_name,
           t.kind_name,
           t.kind_key,
           t.status_name,
@@ -128,10 +132,20 @@ export function IssuesPage({
     return [...list].sort((a, b) => {
       if (sortBy === "newest") return b.id - a.id;
       if (sortBy === "oldest") return a.id - b.id;
-      if (sortBy === "app") return a.app_name.localeCompare(b.app_name) || b.id - a.id;
+      if (sortBy === "project") {
+        return a.project_name.localeCompare(b.project_name) || b.id - a.id;
+      }
       return rank(a.priority) - rank(b.priority) || b.id - a.id;
     });
-  }, [ticketsQuery.data, appFilter, kindFilter, statusFilter, priorityFilter, query, sortBy]);
+  }, [
+    ticketsQuery.data,
+    projectFilter,
+    kindFilter,
+    statusFilter,
+    priorityFilter,
+    query,
+    sortBy,
+  ]);
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -156,9 +170,12 @@ export function IssuesPage({
   });
 
   const activeFilters: { key: string; label: string }[] = [];
-  if (appFilter !== "all") {
-    const app = apps.find((a) => String(a.id) === appFilter);
-    activeFilters.push({ key: "app_id", label: `App: ${app?.name ?? appFilter}` });
+  if (projectFilter !== "all") {
+    const project = projects.find((p) => String(p.id) === projectFilter);
+    activeFilters.push({
+      key: "project_id",
+      label: `Project: ${project?.name ?? projectFilter}`,
+    });
   }
   if (kindFilter !== "all") {
     const kind = allKinds.find((k) => String(k.id) === kindFilter);
@@ -169,7 +186,10 @@ export function IssuesPage({
   }
   if (statusFilter !== "all") {
     const st = filterStatuses.find((s) => String(s.id) === statusFilter);
-    activeFilters.push({ key: "status_id", label: `Status: ${st?.name ?? statusFilter}` });
+    activeFilters.push({
+      key: "status_id",
+      label: `Status: ${st?.name ?? statusFilter}`,
+    });
   }
   if (priorityFilter !== "all") {
     activeFilters.push({
@@ -187,7 +207,11 @@ export function IssuesPage({
           className="flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-900 p-1"
         >
           <Link
-            to={appFilter !== "all" ? `/tickets?app_id=${appFilter}` : "/tickets"}
+            to={
+              projectFilter !== "all"
+                ? `/tickets?project_id=${projectFilter}`
+                : "/tickets"
+            }
             role="tab"
             aria-selected="false"
             className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
@@ -252,12 +276,12 @@ export function IssuesPage({
             <PopoverContent className="w-72 space-y-3">
               <p className="text-xs font-semibold text-ink-100">Filter issues</p>
               <FilterSelect
-                label="App"
-                value={appFilter}
-                onChange={(v) => setParam("app_id", v)}
+                label="Project"
+                value={projectFilter}
+                onChange={(v) => setParam("project_id", v)}
                 options={[
-                  { value: "all", label: "All apps" },
-                  ...apps.map((a) => ({ value: String(a.id), label: a.name })),
+                  { value: "all", label: "All projects" },
+                  ...projects.map((p) => ({ value: String(p.id), label: p.name })),
                 ]}
               />
               <FilterSelect
@@ -321,7 +345,7 @@ export function IssuesPage({
                   ["priority", "Priority"],
                   ["newest", "Newest first"],
                   ["oldest", "Oldest first"],
-                  ["app", "App name"],
+                  ["project", "Project name"],
                 ] as [SortKey, string][]
               ).map(([key, label]) => (
                 <button
@@ -372,7 +396,7 @@ export function IssuesPage({
             <thead>
               <tr className="border-b border-ink-800 bg-ink-850/70 text-[11px] font-semibold uppercase tracking-wide text-ink-400">
                 <th className="px-3 py-2.5">Issue</th>
-                <th className="px-3 py-2.5">App</th>
+                <th className="px-3 py-2.5">Project</th>
                 <th className="px-3 py-2.5">Kind</th>
                 <th className="px-3 py-2.5">Reporter</th>
                 <th className="px-3 py-2.5">Status</th>
@@ -391,7 +415,7 @@ export function IssuesPage({
               ) : (
                 filtered.map((t) => {
                   const rowStatuses =
-                    apps.find((a) => a.id === t.app_id)?.statuses ?? [];
+                    projects.find((p) => p.id === t.project_id)?.statuses ?? [];
                   const isDone = t.status_key.toLowerCase() === "done";
                   return (
                     <tr
@@ -414,7 +438,7 @@ export function IssuesPage({
                         </button>
                       </td>
                       <td className="px-3 py-2.5">
-                        <Badge variant="outline">{t.app_name}</Badge>
+                        <Badge variant="outline">{t.project_name}</Badge>
                       </td>
                       <td className="px-3 py-2.5">
                         <Badge>{t.kind_name}</Badge>
@@ -527,7 +551,7 @@ export function IssuesPage({
         <TicketEditDialog
           key={editing.id}
           ticket={editing}
-          apps={apps}
+          projects={projects}
           open
           onOpenChange={(o) => !o && setEditing(null)}
           onSave={(id, patch) => {

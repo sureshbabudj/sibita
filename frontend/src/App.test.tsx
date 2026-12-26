@@ -2,13 +2,13 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { AppRecord, KindRecord, StatusRecord, Ticket } from "@/types";
+import type { KindRecord, ProjectRecord, StatusRecord, Ticket } from "@/types";
 
 const globalStatuses: StatusRecord[] = [
-  { id: 1, app_id: null, name: "New", key: "new", default_weight: 0, scope: "global" },
+  { id: 1, project_id: null, name: "New", key: "new", default_weight: 0, scope: "global" },
   {
     id: 2,
-    app_id: null,
+    project_id: null,
     name: "In Progress",
     key: "in_progress",
     default_weight: 1,
@@ -16,19 +16,19 @@ const globalStatuses: StatusRecord[] = [
   },
   {
     id: 3,
-    app_id: null,
+    project_id: null,
     name: "Review",
     key: "review",
     default_weight: 1,
     scope: "global",
   },
-  { id: 4, app_id: null, name: "Done", key: "done", default_weight: 3, scope: "global" },
+  { id: 4, project_id: null, name: "Done", key: "done", default_weight: 3, scope: "global" },
 ];
 
 const globalKinds: KindRecord[] = [
   {
     id: 1,
-    app_id: null,
+    project_id: null,
     name: "Bug",
     key: "bug",
     scope: "global",
@@ -36,7 +36,7 @@ const globalKinds: KindRecord[] = [
   },
   {
     id: 2,
-    app_id: null,
+    project_id: null,
     name: "Feature Request",
     key: "feature",
     scope: "global",
@@ -44,23 +44,23 @@ const globalKinds: KindRecord[] = [
   },
 ];
 
-const apps: AppRecord[] = [
+const projects: ProjectRecord[] = [
   {
     id: 1,
     name: "FitTrack",
     global_kind_ids: [1, 2],
     kinds: globalKinds,
     statuses: [
-      { id: 1, app_id: null, name: "New", key: "new", weight: 0, scope: "global" },
+      { id: 1, project_id: null, name: "New", key: "new", weight: 0, scope: "global" },
       {
         id: 2,
-        app_id: null,
+        project_id: null,
         name: "In Progress",
         key: "in_progress",
         weight: 1,
         scope: "global",
       },
-      { id: 4, app_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
+      { id: 4, project_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
     ],
     created_at: "2026-03-01 00:00:00",
   },
@@ -71,24 +71,24 @@ const apps: AppRecord[] = [
     kinds: [
       {
         id: 10,
-        app_id: 2,
+        project_id: 2,
         name: "Recipe Bug",
         key: "recipe_bug",
-        scope: "app",
+        scope: "project",
         created_at: "2026-03-01 00:00:00",
       },
     ],
     statuses: [
-      { id: 1, app_id: null, name: "New", key: "new", weight: 0, scope: "global" },
+      { id: 1, project_id: null, name: "New", key: "new", weight: 0, scope: "global" },
       {
         id: 2,
-        app_id: null,
+        project_id: null,
         name: "In Progress",
         key: "in_progress",
         weight: 1,
         scope: "global",
       },
-      { id: 4, app_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
+      { id: 4, project_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
     ],
     created_at: "2026-03-01 00:00:00",
   },
@@ -97,8 +97,8 @@ const apps: AppRecord[] = [
 const tickets: Ticket[] = [
   {
     id: 7,
-    app_id: 1,
-    app_name: "FitTrack",
+    project_id: 1,
+    project_name: "FitTrack",
     kind_id: 1,
     kind_name: "Bug",
     kind_key: "bug",
@@ -113,8 +113,8 @@ const tickets: Ticket[] = [
   },
   {
     id: 8,
-    app_id: 2,
-    app_name: "MealLoop",
+    project_id: 2,
+    project_name: "MealLoop",
     kind_id: 10,
     kind_name: "Recipe Bug",
     kind_key: "recipe_bug",
@@ -146,13 +146,13 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (url.pathname === "/api/apps" && method === "GET") {
-      return new Response(JSON.stringify(apps), {
+    if (url.pathname === "/api/projects" && method === "GET") {
+      return new Response(JSON.stringify(projects), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (url.pathname === "/api/apps" && method === "POST") {
+    if (url.pathname === "/api/projects" && method === "POST") {
       const body = JSON.parse(String(init?.body)) as { name: string };
       return new Response(
         JSON.stringify({
@@ -175,7 +175,8 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
     const params = url.searchParams;
     const filtered = ticketBody.filter(
       (t) =>
-        (!params.get("app_id") || String(t.app_id) === params.get("app_id")) &&
+        (!params.get("project_id") ||
+          String(t.project_id) === params.get("project_id")) &&
         (!params.get("status_id") || String(t.status_id) === params.get("status_id")),
     );
     return new Response(JSON.stringify(filtered), {
@@ -237,10 +238,10 @@ describe("App workspace", () => {
     localStorage.setItem("admin_secret", "test-secret");
     const fetchMock = mockFetch(200);
     const user = userEvent.setup();
-    render(<App initialEntries={["/apps/new"]} />);
+    render(<App initialEntries={["/projects/new"]} />);
 
     // Step 1: Identity
-    await user.type(await screen.findByLabelText(/app name/i), "WorkflowApp");
+    await user.type(await screen.findByLabelText(/project name/i), "WorkflowProject");
     await user.click(screen.getByRole("button", { name: /^next$/i }));
 
     // Step 2: Select 1 global kind (label "Bug" + key "bug")
@@ -266,21 +267,21 @@ describe("App workspace", () => {
     expect(nextBtn).toBeEnabled();
 
     await user.click(nextBtn);
-    await user.click(screen.getByRole("button", { name: /create app/i }));
+    await user.click(screen.getByRole("button", { name: /create project/i }));
 
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(
           ([input, init]) =>
-            String(input) === "/api/apps" && init?.method === "POST",
+            String(input) === "/api/projects" && init?.method === "POST",
         ),
       ).toBe(true),
     );
     const postCall = fetchMock.mock.calls.find(
-      ([input, init]) => String(input) === "/api/apps" && init?.method === "POST",
+      ([input, init]) => String(input) === "/api/projects" && init?.method === "POST",
     );
     expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
-      name: "WorkflowApp",
+      name: "WorkflowProject",
       global_kind_ids: [1],
       statuses: [
         { status_id: 1, weight: 0 },

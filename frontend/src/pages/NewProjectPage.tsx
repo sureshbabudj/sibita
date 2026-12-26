@@ -2,11 +2,11 @@ import { useState } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import {
-  AppStatusesPicker,
-  validateStatusWeights,
-} from "@/components/AppStatusesPicker";
 import { GlobalKindsPicker } from "@/components/GlobalKindsPicker";
+import {
+  ProjectStatusesPicker,
+  validateStatusWeights,
+} from "@/components/ProjectStatusesPicker";
 import { WizardShell } from "@/components/WizardShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,14 +15,14 @@ import { Label } from "@/components/ui/label";
 import { ApiError, api } from "@/lib/api";
 import {
   slugifyKey,
-  type AppStatusInput,
   type KindRecord,
   type LocalKindInput,
   type LocalStatusInput,
+  type ProjectStatusInput,
   type StatusRecord,
 } from "@/types";
 
-export function NewAppPage({
+export function NewProjectPage({
   globalKinds,
   globalStatuses,
   onCreated,
@@ -39,15 +39,15 @@ export function NewAppPage({
   const [kindName, setKindName] = useState("");
   const [kindKey, setKindKey] = useState("");
   const [localKinds, setLocalKinds] = useState<LocalKindInput[]>([]);
-  const [selectedStatuses, setSelectedStatuses] = useState<AppStatusInput[] | null>(
-    null,
-  );
+  const [selectedStatuses, setSelectedStatuses] = useState<
+    ProjectStatusInput[] | null
+  >(null);
   const [statusName, setStatusName] = useState("");
   const [statusKey, setStatusKey] = useState("");
   const [statusWeight, setStatusWeight] = useState("10");
   const [localStatuses, setLocalStatuses] = useState<LocalStatusInput[]>([]);
 
-  const activeStatuses: AppStatusInput[] =
+  const activeStatuses: ProjectStatusInput[] =
     selectedStatuses ??
     globalStatuses
       .filter((s) => ["new", "in_progress", "done"].includes(s.key.toLowerCase()))
@@ -102,7 +102,9 @@ export function NewAppPage({
   const selectedGlobals = globalKinds.filter((k) => selectedGlobalIds.includes(k.id));
   const orderedStatusNames = [
     ...activeStatuses.map((item) => ({
-      name: globalStatuses.find((s) => s.id === item.status_id)?.name ?? `#${item.status_id}`,
+      name:
+        globalStatuses.find((s) => s.id === item.status_id)?.name ??
+        `#${item.status_id}`,
       weight: item.weight,
     })),
     ...localStatuses.map((l) => ({ name: l.name, weight: l.weight })),
@@ -114,7 +116,7 @@ export function NewAppPage({
     if (totalKinds < 1 || statusValidation.hasErrors) return;
     setSubmitting(true);
     try {
-      const app = await api.createApp({
+      const project = await api.createProject({
         name: name.trim(),
         global_kind_ids: selectedGlobalIds,
         local_kinds: localKinds,
@@ -122,10 +124,10 @@ export function NewAppPage({
         local_statuses: localStatuses,
       });
       onCreated();
-      toast.success(`Created ${app.name}.`);
-      navigate("/apps");
+      toast.success(`Created ${project.name}.`);
+      navigate("/projects");
     } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to create app.");
+      toast.error(err instanceof ApiError ? err.message : "Failed to create project.");
     } finally {
       setSubmitting(false);
     }
@@ -133,24 +135,24 @@ export function NewAppPage({
 
   return (
     <WizardShell
-      title="New app"
-      subtitle="Name the app, pick its kinds, and configure its weighted swimlanes."
-      backTo="/apps"
-      backLabel="Back to apps"
+      title="New project"
+      subtitle="Name the project, pick its kinds, and configure its weighted swimlanes."
+      backTo="/projects"
+      backLabel="Back to projects"
       steps={["Identity", "Kinds", "Statuses", "Review"]}
       step={step}
       canNext={canNext}
       submitting={submitting}
-      submitLabel="Create app"
+      submitLabel="Create project"
       onBack={() => setStep((s) => s - 1)}
       onNext={() => setStep((s) => s + 1)}
       onSubmit={submit}
     >
       {step === 0 && (
         <div className="space-y-1.5">
-          <Label htmlFor="wizard-app-name">App name</Label>
+          <Label htmlFor="wizard-project-name">Project name</Label>
           <Input
-            id="wizard-app-name"
+            id="wizard-project-name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. FitTrack"
@@ -172,7 +174,7 @@ export function NewAppPage({
           />
 
           <div className="space-y-2 border-t border-ink-800 pt-4">
-            <Label htmlFor="wizard-init-kind">App-specific kinds (optional)</Label>
+            <Label htmlFor="wizard-init-kind">Project-specific kinds (optional)</Label>
             <div className="flex flex-wrap gap-2">
               <Input
                 id="wizard-init-kind"
@@ -220,7 +222,7 @@ export function NewAppPage({
 
           {totalKinds < 1 && (
             <p className="text-xs text-alert-400">
-              Select at least 1 global kind or add an app-specific kind to continue.
+              Select at least 1 global kind or add a project-specific kind to continue.
             </p>
           )}
         </>
@@ -228,7 +230,7 @@ export function NewAppPage({
 
       {step === 2 && (
         <>
-          <AppStatusesPicker
+          <ProjectStatusesPicker
             globalStatuses={globalStatuses}
             draftLocalStatuses={localStatuses}
             selected={activeStatuses}
@@ -236,7 +238,9 @@ export function NewAppPage({
           />
 
           <div className="space-y-2 border-t border-ink-800 pt-4">
-            <Label htmlFor="wizard-init-status">App-specific statuses (optional)</Label>
+            <Label htmlFor="wizard-init-status">
+              Project-specific statuses (optional)
+            </Label>
             <div className="flex flex-wrap gap-2">
               <Input
                 id="wizard-init-status"
@@ -303,7 +307,7 @@ export function NewAppPage({
       {step === 3 && (
         <dl className="space-y-3 text-sm">
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">
-            <dt className="text-ink-400">App name</dt>
+            <dt className="text-ink-400">Project name</dt>
             <dd className="font-medium text-ink-100">{name.trim()}</dd>
           </div>
           <div className="border-b border-ink-800 pb-2">
@@ -321,7 +325,7 @@ export function NewAppPage({
             </dd>
           </div>
           <div className="border-b border-ink-800 pb-2">
-            <dt className="mb-1.5 text-ink-400">App-specific kinds to create</dt>
+            <dt className="mb-1.5 text-ink-400">Project-specific kinds to create</dt>
             <dd className="flex flex-wrap gap-1.5">
               {localKinds.length === 0 ? (
                 <span className="text-xs text-ink-400">None</span>

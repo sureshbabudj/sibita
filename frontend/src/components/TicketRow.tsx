@@ -47,7 +47,7 @@ export function TicketRow({
         </span>
         <PriorityLamp priority={ticket.priority} />
         <Badge variant="outline" className="font-mono text-[11px]">
-          {ticket.app_name}
+          {ticket.project_name}
         </Badge>
         <Badge>{ticket.kind_name}</Badge>
         <Badge variant="outline">{ticket.status_name}</Badge>
@@ -72,7 +72,7 @@ export function TicketRow({
         >
           <SelectTrigger
             className="h-9 w-[8.5rem] text-xs sm:h-7"
-            aria-label={`Priority for ${ticket.app_name} #${ticket.id}`}
+            aria-label={`Priority for ${ticket.project_name} #${ticket.id}`}
           >
             <SelectValue />
           </SelectTrigger>
@@ -115,7 +115,7 @@ export function TicketRow({
           <AlertDialogContent>
             <AlertDialogTitle>Delete ticket #{ticket.id}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This permanently removes the {ticket.app_name} ticket from{" "}
+              This permanently removes the {ticket.project_name} ticket from{" "}
               {ticket.name || "Anonymous"}. This action cannot be undone.
             </AlertDialogDescription>
             <AlertDialogFooter>

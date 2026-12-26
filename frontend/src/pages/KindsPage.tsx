@@ -23,29 +23,31 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { ApiError, api } from "@/lib/api";
-import { slugifyKey, type AppRecord, type KindRecord } from "@/types";
+import { slugifyKey, type KindRecord, type ProjectRecord } from "@/types";
 
 export function KindsPage({
-  apps,
+  projects,
   globalKinds,
   onChanged,
 }: {
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   globalKinds: KindRecord[];
   onChanged: () => void;
 }) {
   const [params, setParams] = useSearchParams();
-  const scope = params.get("app_id") ?? "global";
-  const selectedApp =
-    scope === "global" ? null : (apps.find((a) => String(a.id) === scope) ?? null);
-  const kinds = selectedApp ? selectedApp.kinds : globalKinds;
+  const scope = params.get("project_id") ?? "global";
+  const selectedProject =
+    scope === "global"
+      ? null
+      : (projects.find((p) => String(p.id) === scope) ?? null);
+  const kinds = selectedProject ? selectedProject.kinds : globalKinds;
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<KindRecord | null>(null);
 
   const setScope = (next: string) => {
     if (next === "global") setParams({});
-    else setParams({ app_id: next });
+    else setParams({ project_id: next });
   };
 
   const openCreate = () => {
@@ -60,8 +62,8 @@ export function KindsPage({
 
   const handleDelete = async (kind: KindRecord) => {
     try {
-      if (selectedApp && kind.scope === "app") {
-        await api.deleteAppKind(selectedApp.id, kind.id);
+      if (selectedProject && kind.scope === "project") {
+        await api.deleteProjectKind(selectedProject.id, kind.id);
       } else {
         await api.deleteGlobalKind(kind.id);
       }
@@ -78,7 +80,8 @@ export function KindsPage({
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-ink-50">Kinds</h2>
           <p className="mt-1 text-sm text-ink-400">
-            Create global kinds reusable across apps, or local kinds scoped to one app.
+            Create global kinds reusable across projects, or local kinds scoped to one
+            project.
           </p>
         </div>
         <Button onClick={openCreate} className="gap-1.5">
@@ -91,7 +94,7 @@ export function KindsPage({
         <div className="w-60 space-y-1.5">
           <Label>Scope</Label>
           <Select
-            value={selectedApp ? String(selectedApp.id) : "global"}
+            value={selectedProject ? String(selectedProject.id) : "global"}
             onValueChange={setScope}
           >
             <SelectTrigger aria-label="Kind scope">
@@ -99,19 +102,19 @@ export function KindsPage({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="global">Global defaults</SelectItem>
-              {apps.map((a) => (
-                <SelectItem key={a.id} value={String(a.id)}>
-                  {a.name}
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={String(p.id)}>
+                  {p.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
 
-        {selectedApp && (
+        {selectedProject && (
           <p className="pb-2 text-xs text-ink-400">
-            Showing {selectedApp.global_kind_ids.length} selected global kind(s) plus
-            kinds scoped to {selectedApp.name}.
+            Showing {selectedProject.global_kind_ids.length} selected global kind(s)
+            plus kinds scoped to {selectedProject.name}.
           </p>
         )}
       </div>
@@ -136,7 +139,7 @@ export function KindsPage({
               </tr>
             ) : (
               kinds.map((kind) => {
-                const inherited = selectedApp !== null && kind.scope === "global";
+                const inherited = selectedProject !== null && kind.scope === "global";
                 return (
                   <tr
                     key={`${kind.scope}-${kind.id}`}
@@ -154,7 +157,7 @@ export function KindsPage({
                       {kind.key}
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={kind.scope === "app" ? "default" : "outline"}>
+                      <Badge variant={kind.scope === "project" ? "default" : "outline"}>
                         {kind.scope}
                       </Badge>
                     </td>
@@ -202,8 +205,8 @@ export function KindsPage({
           <KindSheetForm
             key={editing ? `edit-${editing.id}` : `create-${scope}`}
             editing={editing}
-            apps={apps}
-            initialAppId={selectedApp?.id ?? null}
+            projects={projects}
+            initialProjectId={selectedProject?.id ?? null}
             onSaved={() => {
               onChanged();
               setSheetOpen(false);
@@ -217,13 +220,13 @@ export function KindsPage({
 
 function KindSheetForm({
   editing,
-  apps,
-  initialAppId,
+  projects,
+  initialProjectId,
   onSaved,
 }: {
   editing: KindRecord | null;
-  apps: AppRecord[];
-  initialAppId: number | null;
+  projects: ProjectRecord[];
+  initialProjectId: number | null;
   onSaved: () => void;
 }) {
   const [name, setName] = useState(editing?.name ?? "");
@@ -231,17 +234,17 @@ function KindSheetForm({
   const [keyTouched, setKeyTouched] = useState(Boolean(editing));
   const [targetScope, setTargetScope] = useState<string>(
     editing
-      ? editing.app_id != null
-        ? String(editing.app_id)
+      ? editing.project_id != null
+        ? String(editing.project_id)
         : "global"
-      : initialAppId != null
-        ? String(initialAppId)
+      : initialProjectId != null
+        ? String(initialProjectId)
         : "global",
   );
   const [submitting, setSubmitting] = useState(false);
 
   const valid = name.trim().length > 0 && key.trim().length > 0;
-  const appId = targetScope === "global" ? null : Number(targetScope);
+  const projectId = targetScope === "global" ? null : Number(targetScope);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -250,14 +253,14 @@ function KindSheetForm({
     try {
       const payload = { name: name.trim(), key: key.trim() };
       if (editing) {
-        if (editing.app_id != null) {
-          await api.updateAppKind(editing.app_id, editing.id, payload);
+        if (editing.project_id != null) {
+          await api.updateProjectKind(editing.project_id, editing.id, payload);
         } else {
           await api.updateGlobalKind(editing.id, payload);
         }
         toast.success("Kind updated.");
-      } else if (appId != null) {
-        await api.createAppKind(appId, payload);
+      } else if (projectId != null) {
+        await api.createProjectKind(projectId, payload);
         toast.success("Kind created.");
       } else {
         await api.createGlobalKind(payload);
@@ -278,7 +281,7 @@ function KindSheetForm({
         <SheetDescription>
           {editing
             ? "Name and key must be unique within this scope."
-            : "Create a global default kind or scope it strictly to one app."}
+            : "Create a global default kind or scope it strictly to one project."}
         </SheetDescription>
       </SheetHeader>
 
@@ -292,9 +295,9 @@ function KindSheetForm({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="global">Global default</SelectItem>
-                {apps.map((a) => (
-                  <SelectItem key={a.id} value={String(a.id)}>
-                    {a.name}
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>
+                    {p.name}
                   </SelectItem>
                 ))}
               </SelectContent>

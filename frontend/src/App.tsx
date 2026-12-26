@@ -43,12 +43,12 @@ import { useTheme } from "@/hooks/useTheme";
 import { ApiError, api } from "@/lib/api";
 import { openCount } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
-import { AppsPage } from "@/pages/AppsPage";
 import { IssuesPage } from "@/pages/IssuesPage";
 import { KindsPage } from "@/pages/KindsPage";
-import { NewAppPage } from "@/pages/NewAppPage";
 import { NewKindPage } from "@/pages/NewKindPage";
+import { NewProjectPage } from "@/pages/NewProjectPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
+import { ProjectsPage } from "@/pages/ProjectsPage";
 import { StatusesPage } from "@/pages/StatusesPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 
@@ -100,10 +100,10 @@ export default function App({ initialEntries }: { initialEntries?: string[] } = 
 
 function pageTitle(pathname: string): string {
   if (pathname.startsWith("/tickets/new")) return "New issue";
-  if (pathname.startsWith("/apps/new")) return "New app";
+  if (pathname.startsWith("/projects/new")) return "New project";
   if (pathname.startsWith("/kinds/new")) return "New kind";
   if (pathname.startsWith("/issues")) return "All Issues";
-  if (pathname.startsWith("/apps")) return "Apps";
+  if (pathname.startsWith("/projects")) return "Projects";
   if (pathname.startsWith("/kinds")) return "Kinds";
   if (pathname.startsWith("/statuses")) return "Statuses";
   return "Board";
@@ -116,11 +116,11 @@ function DeskRoutes() {
   const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [appsExpanded, setAppsExpanded] = useState(true);
+  const [projectsExpanded, setProjectsExpanded] = useState(true);
 
-  const appsQuery = useQuery({
-    queryKey: ["apps", secret],
-    queryFn: () => api.listApps(),
+  const projectsQuery = useQuery({
+    queryKey: ["projects", secret],
+    queryFn: () => api.listProjects(),
     enabled: secret !== "",
   });
 
@@ -142,7 +142,7 @@ function DeskRoutes() {
     enabled: secret !== "",
   });
 
-  const apps = useMemo(() => appsQuery.data ?? [], [appsQuery.data]);
+  const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const globalKinds = useMemo(
     () => globalKindsQuery.data ?? [],
     [globalKindsQuery.data],
@@ -154,14 +154,14 @@ function DeskRoutes() {
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
 
   const refreshAll = () => {
-    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void qc.invalidateQueries({ queryKey: ["projects"] });
     void qc.invalidateQueries({ queryKey: ["kinds"] });
     void qc.invalidateQueries({ queryKey: ["statuses"] });
     void qc.invalidateQueries({ queryKey: ["tickets"] });
   };
 
   const unauthorized = [
-    appsQuery.error,
+    projectsQuery.error,
     globalKindsQuery.error,
     statusesQuery.error,
     rosterQuery.error,
@@ -248,10 +248,10 @@ function DeskRoutes() {
             Workspace
           </p>
           <SidebarLink
-            to="/apps"
+            to="/projects"
             icon={LayersIcon}
-            label="Apps"
-            count={apps.length}
+            label="Projects"
+            count={projects.length}
             onClick={() => setSidebarOpen(false)}
           />
           <SidebarLink
@@ -273,40 +273,40 @@ function DeskRoutes() {
         <div>
           <button
             type="button"
-            onClick={() => setAppsExpanded((v) => !v)}
+            onClick={() => setProjectsExpanded((v) => !v)}
             className="mb-1.5 flex w-full items-center justify-between px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400 hover:text-ink-200"
           >
-            Your apps
+            Your projects
             <ChevronDownIcon
               className={cn(
                 "size-3.5 transition-transform",
-                !appsExpanded && "-rotate-90",
+                !projectsExpanded && "-rotate-90",
               )}
               aria-hidden
             />
           </button>
-          {appsExpanded && (
+          {projectsExpanded && (
             <div className="space-y-0.5">
-              {apps.length === 0 ? (
+              {projects.length === 0 ? (
                 <Link
-                  to="/apps/new"
+                  to="/projects/new"
                   onClick={() => setSidebarOpen(false)}
                   className="block rounded-md px-2 py-1.5 text-xs text-signal-500 hover:bg-ink-850"
                 >
-                  + Create first app
+                  + Create first project
                 </Link>
               ) : (
-                apps.map((app) => {
-                  const open = openCount(roster, app.id);
+                projects.map((project) => {
+                  const open = openCount(roster, project.id);
                   return (
                     <Link
-                      key={app.id}
-                      to={`/tickets?app_id=${app.id}`}
+                      key={project.id}
+                      to={`/tickets?project_id=${project.id}`}
                       onClick={() => setSidebarOpen(false)}
                       className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
                     >
                       <FolderIcon className="size-3.5 shrink-0 text-ink-400" aria-hidden />
-                      <span className="flex-1 truncate font-medium">{app.name}</span>
+                      <span className="flex-1 truncate font-medium">{project.name}</span>
                       <span className="font-mono text-[11px] text-ink-400">{open}</span>
                     </Link>
                   );
@@ -330,7 +330,7 @@ function DeskRoutes() {
             <RefreshCwIcon
               className={cn(
                 "size-4",
-                (rosterQuery.isFetching || appsQuery.isFetching) && "animate-spin",
+                (rosterQuery.isFetching || projectsQuery.isFetching) && "animate-spin",
               )}
               aria-hidden
             />
@@ -398,14 +398,14 @@ function DeskRoutes() {
             <Route path="/" element={<Navigate to="/tickets" replace />} />
             <Route
               path="/tickets"
-              element={<TicketsPage secret={secret} apps={apps} />}
+              element={<TicketsPage secret={secret} projects={projects} />}
             />
             <Route
               path="/issues"
               element={
                 <IssuesPage
                   secret={secret}
-                  apps={apps}
+                  projects={projects}
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
                 />
@@ -413,24 +413,24 @@ function DeskRoutes() {
             />
             <Route
               path="/tickets/new"
-              element={<NewTicketPage apps={apps} onCreated={refreshAll} />}
+              element={<NewTicketPage projects={projects} onCreated={refreshAll} />}
             />
             <Route
-              path="/apps"
+              path="/projects"
               element={
-                <AppsPage
-                  apps={apps}
+                <ProjectsPage
+                  projects={projects}
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
-                  loading={appsQuery.isLoading}
+                  loading={projectsQuery.isLoading}
                   onChanged={refreshAll}
                 />
               }
             />
             <Route
-              path="/apps/new"
+              path="/projects/new"
               element={
-                <NewAppPage
+                <NewProjectPage
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
                   onCreated={refreshAll}
@@ -441,7 +441,7 @@ function DeskRoutes() {
               path="/statuses"
               element={
                 <StatusesPage
-                  apps={apps}
+                  projects={projects}
                   statuses={globalStatuses}
                   onChanged={refreshAll}
                 />
@@ -451,7 +451,7 @@ function DeskRoutes() {
               path="/kinds"
               element={
                 <KindsPage
-                  apps={apps}
+                  projects={projects}
                   globalKinds={globalKinds}
                   onChanged={refreshAll}
                 />
@@ -459,7 +459,7 @@ function DeskRoutes() {
             />
             <Route
               path="/kinds/new"
-              element={<NewKindPage apps={apps} onCreated={refreshAll} />}
+              element={<NewKindPage projects={projects} onCreated={refreshAll} />}
             />
             <Route path="*" element={<Navigate to="/tickets" replace />} />
           </Routes>
@@ -469,7 +469,7 @@ function DeskRoutes() {
       <GlobalSearch
         open={searchOpen}
         onOpenChange={setSearchOpen}
-        apps={apps}
+        projects={projects}
         globalKinds={globalKinds}
         tickets={roster}
         theme={theme}

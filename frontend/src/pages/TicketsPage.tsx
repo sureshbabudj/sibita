@@ -24,37 +24,43 @@ import { ApiError, api } from "@/lib/api";
 import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
-import type { AppRecord, AppStatus, Ticket, TicketPatch, TicketPriority } from "@/types";
+import type {
+  ProjectRecord,
+  ProjectStatus,
+  Ticket,
+  TicketPatch,
+  TicketPriority,
+} from "@/types";
 
 export function TicketsPage({
   secret,
-  apps,
+  projects,
 }: {
   secret: string;
-  apps: AppRecord[];
+  projects: ProjectRecord[];
 }) {
   const qc = useQueryClient();
   const [params] = useSearchParams();
-  const appParam = params.get("app_id");
-  const activeAppId = appParam ? Number(appParam) : null;
-  const activeApp = apps.find((a) => a.id === activeAppId) ?? null;
+  const projectParam = params.get("project_id");
+  const activeProjectId = projectParam ? Number(projectParam) : null;
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
 
   const [editing, setEditing] = useState<Ticket | null>(null);
 
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", activeAppId, null, secret],
-    queryFn: () => api.listTickets({ app_id: activeAppId }),
+    queryKey: ["tickets", activeProjectId, null, secret],
+    queryFn: () => api.listTickets({ project_id: activeProjectId }),
     enabled: secret !== "",
   });
 
   const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
 
   // Automatic swimlane columns ordered by weight ASC.
-  const columns = useMemo<AppStatus[]>(() => {
-    if (activeApp) return activeApp.statuses;
-    const map = new Map<number, AppStatus>();
-    for (const app of apps) {
-      for (const s of app.statuses) {
+  const columns = useMemo<ProjectStatus[]>(() => {
+    if (activeProject) return activeProject.statuses;
+    const map = new Map<number, ProjectStatus>();
+    for (const project of projects) {
+      for (const s of project.statuses) {
         const existing = map.get(s.id);
         if (!existing || s.weight < existing.weight) {
           map.set(s.id, s);
@@ -62,7 +68,7 @@ export function TicketsPage({
       }
     }
     return [...map.values()].sort((a, b) => a.weight - b.weight || a.id - b.id);
-  }, [activeApp, apps]);
+  }, [activeProject, projects]);
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -70,27 +76,30 @@ export function TicketsPage({
     onMutate: async ({ id, patch }) => {
       await qc.cancelQueries({ queryKey: ["tickets"] });
       const snap = qc.getQueriesData<Ticket[]>({ queryKey: ["tickets"] });
-      const nextApp =
-        patch.app_id != null ? apps.find((a) => a.id === patch.app_id) : undefined;
+      const nextProject =
+        patch.project_id != null
+          ? projects.find((p) => p.id === patch.project_id)
+          : undefined;
       for (const [key, data] of snap) {
         if (!data) continue;
         qc.setQueryData<Ticket[]>(
           key,
           data.map((t) => {
             if (t.id !== id) return t;
-            const targetApp = nextApp ?? apps.find((a) => a.id === t.app_id);
+            const targetProject =
+              nextProject ?? projects.find((p) => p.id === t.project_id);
             const nextKind =
               patch.kind_id != null
-                ? targetApp?.kinds.find((k) => k.id === patch.kind_id)
+                ? targetProject?.kinds.find((k) => k.id === patch.kind_id)
                 : undefined;
             const nextStatus =
               patch.status_id != null
-                ? targetApp?.statuses.find((s) => s.id === patch.status_id)
+                ? targetProject?.statuses.find((s) => s.id === patch.status_id)
                 : undefined;
             return {
               ...t,
               ...patch,
-              app_name: nextApp?.name ?? t.app_name,
+              project_name: nextProject?.name ?? t.project_name,
               kind_name: nextKind?.name ?? t.kind_name,
               kind_key: nextKind?.key ?? t.kind_key,
               status_name: nextStatus?.name ?? t.status_name,
@@ -131,7 +140,9 @@ export function TicketsPage({
     },
   });
 
-  const issuesHref = activeAppId ? `/issues?app_id=${activeAppId}` : "/issues";
+  const issuesHref = activeProjectId
+    ? `/issues?project_id=${activeProjectId}`
+    : "/issues";
 
   return (
     <div className="space-y-5">
@@ -143,7 +154,7 @@ export function TicketsPage({
             className="flex items-center gap-1 rounded-lg border border-ink-800 bg-ink-900 p-1"
           >
             <Link
-              to={activeAppId ? `/tickets?app_id=${activeAppId}` : "/tickets"}
+              to={activeProjectId ? `/tickets?project_id=${activeProjectId}` : "/tickets"}
               role="tab"
               aria-selected="true"
               className="inline-flex items-center gap-1.5 rounded-md bg-ink-100 px-3 py-1.5 text-xs font-medium text-ink-900"
@@ -161,15 +172,21 @@ export function TicketsPage({
               All Issues
             </Link>
           </div>
-          {activeApp && (
+          {activeProject && (
             <Badge variant="primary" className="ml-1">
-              {activeApp.name}
+              {activeProject.name}
             </Badge>
           )}
         </div>
 
         <Button asChild size="sm" className="gap-1.5">
-          <Link to={activeAppId ? `/tickets/new?app_id=${activeAppId}` : "/tickets/new"}>
+          <Link
+            to={
+              activeProjectId
+                ? `/tickets/new?project_id=${activeProjectId}`
+                : "/tickets/new"
+            }
+          >
             <PlusIcon className="size-4" aria-hidden />
             New issue
           </Link>
@@ -201,17 +218,14 @@ export function TicketsPage({
         <div className="rounded-xl border border-dashed border-ink-700 bg-ink-900 px-6 py-12 text-center">
           <p className="text-sm font-medium text-ink-200">No swimlanes configured yet.</p>
           <p className="mt-1 text-xs text-ink-400">
-            Create an app and enable at least one status to generate swimlanes.
+            Create a project and enable at least one status to generate swimlanes.
           </p>
           <Button asChild variant="outline" size="sm" className="mt-4">
-            <Link to="/apps/new">Create app</Link>
+            <Link to="/projects/new">Create project</Link>
           </Button>
         </div>
       ) : (
-        <div
-          className="flex gap-4 overflow-x-auto pb-2"
-          data-testid="kanban-board"
-        >
+        <div className="flex gap-4 overflow-x-auto pb-2" data-testid="kanban-board">
           {columns.map((col) => {
             const items = allTickets.filter((t) => t.status_id === col.id);
             return (
@@ -226,7 +240,11 @@ export function TicketsPage({
                   <span className="font-mono text-xs text-ink-400">{items.length}</span>
                   <span className="flex-1" />
                   <Link
-                    to={activeAppId ? `/tickets/new?app_id=${activeAppId}` : "/tickets/new"}
+                    to={
+                      activeProjectId
+                        ? `/tickets/new?project_id=${activeProjectId}`
+                        : "/tickets/new"
+                    }
                     aria-label={`Add issue to ${col.name}`}
                     className="flex size-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100"
                   >
@@ -246,13 +264,14 @@ export function TicketsPage({
                 ) : (
                   <div className="flex flex-col gap-2.5">
                     {items.map((ticket) => {
-                      const appStatuses =
-                        apps.find((a) => a.id === ticket.app_id)?.statuses ?? [];
+                      const projectStatuses =
+                        projects.find((p) => p.id === ticket.project_id)?.statuses ??
+                        [];
                       return (
                         <KanbanCard
                           key={ticket.id}
                           ticket={ticket}
-                          statuses={appStatuses}
+                          statuses={projectStatuses}
                           onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
                           onDelete={(id) => deleteTicket.mutate(id)}
                           onEdit={setEditing}
@@ -271,7 +290,7 @@ export function TicketsPage({
         <TicketEditDialog
           key={editing.id}
           ticket={editing}
-          apps={apps}
+          projects={projects}
           open
           onOpenChange={(o) => !o && setEditing(null)}
           onSave={(id, patch) => {
@@ -294,7 +313,7 @@ function KanbanCard({
   onEdit,
 }: {
   ticket: Ticket;
-  statuses: AppStatus[];
+  statuses: ProjectStatus[];
   onUpdate: (id: number, patch: TicketPatch) => void;
   onDelete: (id: number) => void;
   onEdit: (ticket: Ticket) => void;
@@ -341,7 +360,7 @@ function KanbanCard({
         {" · "}
         {formatTimestamp(ticket.created_at)}
         {" · "}
-        <span className="text-ink-300">{ticket.app_name}</span>
+        <span className="text-ink-300">{ticket.project_name}</span>
       </p>
 
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-ink-800/70 pt-2.5">

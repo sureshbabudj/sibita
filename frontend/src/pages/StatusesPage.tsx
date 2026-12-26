@@ -25,39 +25,41 @@ import {
 import { ApiError, api } from "@/lib/api";
 import {
   slugifyKey,
-  type AppRecord,
-  type AppStatus,
+  type ProjectRecord,
+  type ProjectStatus,
   type StatusRecord,
 } from "@/types";
 
 export function StatusesPage({
-  apps,
+  projects,
   statuses,
   onChanged,
 }: {
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   statuses: StatusRecord[];
   onChanged: () => void;
 }) {
   const [params, setParams] = useSearchParams();
-  const scope = params.get("app_id") ?? "global";
-  const selectedApp =
-    scope === "global" ? null : (apps.find((a) => String(a.id) === scope) ?? null);
+  const scope = params.get("project_id") ?? "global";
+  const selectedProject =
+    scope === "global"
+      ? null
+      : (projects.find((p) => String(p.id) === scope) ?? null);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editing, setEditing] = useState<{
     id: number;
-    app_id: number | null;
+    project_id: number | null;
     name: string;
     key: string;
     weight: number;
-    scope: "global" | "app";
+    scope: "global" | "project";
   } | null>(null);
 
-  const rows = selectedApp
-    ? selectedApp.statuses.map((s: AppStatus) => ({
+  const rows = selectedProject
+    ? selectedProject.statuses.map((s: ProjectStatus) => ({
         id: s.id,
-        app_id: s.app_id,
+        project_id: s.project_id,
         name: s.name,
         key: s.key,
         weight: s.weight,
@@ -65,7 +67,7 @@ export function StatusesPage({
       }))
     : statuses.map((s) => ({
         id: s.id,
-        app_id: null,
+        project_id: null,
         name: s.name,
         key: s.key,
         weight: s.default_weight,
@@ -74,7 +76,7 @@ export function StatusesPage({
 
   const setScope = (next: string) => {
     if (next === "global") setParams({});
-    else setParams({ app_id: next });
+    else setParams({ project_id: next });
   };
 
   const openCreate = () => {
@@ -84,8 +86,8 @@ export function StatusesPage({
 
   const handleDelete = async (row: (typeof rows)[number]) => {
     try {
-      if (selectedApp && row.scope === "app") {
-        await api.deleteAppStatus(selectedApp.id, row.id);
+      if (selectedProject && row.scope === "project") {
+        await api.deleteProjectStatus(selectedProject.id, row.id);
       } else {
         await api.deleteGlobalStatus(row.id);
       }
@@ -107,8 +109,8 @@ export function StatusesPage({
             Statuses
           </h2>
           <p className="mt-1 text-sm text-ink-400">
-            Create global statuses reusable across apps, or local statuses scoped to
-            one app. Enabled statuses ordered by weight form the swimlanes.
+            Create global statuses reusable across projects, or local statuses scoped
+            to one project. Enabled statuses ordered by weight form the swimlanes.
           </p>
         </div>
         <Button onClick={openCreate} className="gap-1.5">
@@ -121,7 +123,7 @@ export function StatusesPage({
         <div className="w-60 space-y-1.5">
           <Label>Scope</Label>
           <Select
-            value={selectedApp ? String(selectedApp.id) : "global"}
+            value={selectedProject ? String(selectedProject.id) : "global"}
             onValueChange={setScope}
           >
             <SelectTrigger aria-label="Status scope">
@@ -129,18 +131,19 @@ export function StatusesPage({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="global">Global defaults</SelectItem>
-              {apps.map((a) => (
-                <SelectItem key={a.id} value={String(a.id)}>
-                  {a.name}
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={String(p.id)}>
+                  {p.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
         </div>
 
-        {selectedApp && (
+        {selectedProject && (
           <p className="pb-2 text-xs text-ink-400">
-            Swimlanes: {selectedApp.statuses.map((s) => s.name).join(" → ") || "none"}
+            Swimlanes:{" "}
+            {selectedProject.statuses.map((s) => s.name).join(" → ") || "none"}
           </p>
         )}
       </div>
@@ -153,7 +156,7 @@ export function StatusesPage({
               <th className="px-4 py-2.5">Name</th>
               <th className="px-4 py-2.5">Key</th>
               <th className="w-28 px-4 py-2.5">
-                {selectedApp ? "Weight" : "Default wt"}
+                {selectedProject ? "Weight" : "Default wt"}
               </th>
               <th className="w-24 px-4 py-2.5">Scope</th>
               <th className="w-32 px-4 py-2.5 text-right">Actions</th>
@@ -168,7 +171,7 @@ export function StatusesPage({
               </tr>
             ) : (
               rows.map((row) => {
-                const inherited = selectedApp !== null && row.scope === "global";
+                const inherited = selectedProject !== null && row.scope === "global";
                 return (
                   <tr
                     key={`${row.scope}-${row.id}`}
@@ -189,7 +192,7 @@ export function StatusesPage({
                       {row.weight}
                     </td>
                     <td className="px-4 py-3">
-                      <Badge variant={row.scope === "app" ? "default" : "outline"}>
+                      <Badge variant={row.scope === "project" ? "default" : "outline"}>
                         {row.scope}
                       </Badge>
                     </td>
@@ -240,8 +243,8 @@ export function StatusesPage({
           <StatusSheetForm
             key={editing ? `edit-${editing.id}` : `create-${scope}`}
             editing={editing}
-            apps={apps}
-            initialAppId={selectedApp?.id ?? null}
+            projects={projects}
+            initialProjectId={selectedProject?.id ?? null}
             nextWeight={nextWeight}
             onSaved={() => {
               onChanged();
@@ -256,21 +259,21 @@ export function StatusesPage({
 
 function StatusSheetForm({
   editing,
-  apps,
-  initialAppId,
+  projects,
+  initialProjectId,
   nextWeight,
   onSaved,
 }: {
   editing: {
     id: number;
-    app_id: number | null;
+    project_id: number | null;
     name: string;
     key: string;
     weight: number;
-    scope: "global" | "app";
+    scope: "global" | "project";
   } | null;
-  apps: AppRecord[];
-  initialAppId: number | null;
+  projects: ProjectRecord[];
+  initialProjectId: number | null;
   nextWeight: number;
   onSaved: () => void;
 }) {
@@ -280,11 +283,11 @@ function StatusSheetForm({
   const [weight, setWeight] = useState(String(editing?.weight ?? nextWeight));
   const [targetScope, setTargetScope] = useState<string>(
     editing
-      ? editing.app_id != null
-        ? String(editing.app_id)
+      ? editing.project_id != null
+        ? String(editing.project_id)
         : "global"
-      : initialAppId != null
-        ? String(initialAppId)
+      : initialProjectId != null
+        ? String(initialProjectId)
         : "global",
   );
   const [submitting, setSubmitting] = useState(false);
@@ -292,7 +295,7 @@ function StatusSheetForm({
   const parsedWeight = Number.parseInt(weight, 10);
   const valid =
     name.trim().length > 0 && key.trim().length > 0 && !Number.isNaN(parsedWeight);
-  const appId = targetScope === "global" ? null : Number(targetScope);
+  const projectId = targetScope === "global" ? null : Number(targetScope);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -300,8 +303,8 @@ function StatusSheetForm({
     setSubmitting(true);
     try {
       if (editing) {
-        if (editing.app_id != null) {
-          await api.updateAppStatus(editing.app_id, editing.id, {
+        if (editing.project_id != null) {
+          await api.updateProjectStatus(editing.project_id, editing.id, {
             name: name.trim(),
             key: key.trim(),
             weight: parsedWeight,
@@ -314,8 +317,8 @@ function StatusSheetForm({
           });
         }
         toast.success("Status updated.");
-      } else if (appId != null) {
-        await api.createAppStatus(appId, {
+      } else if (projectId != null) {
+        await api.createProjectStatus(projectId, {
           name: name.trim(),
           key: key.trim(),
           weight: parsedWeight,
@@ -340,13 +343,11 @@ function StatusSheetForm({
   return (
     <form onSubmit={submit} className="flex h-full flex-col">
       <SheetHeader>
-        <SheetTitle>
-          {editing ? `Edit ${editing.name}` : "New status"}
-        </SheetTitle>
+        <SheetTitle>{editing ? `Edit ${editing.name}` : "New status"}</SheetTitle>
         <SheetDescription>
           {editing
             ? "Name and key must be unique within this scope."
-            : "Create a global default status or scope it strictly to one app."}
+            : "Create a global default status or scope it strictly to one project."}
         </SheetDescription>
       </SheetHeader>
 
@@ -360,9 +361,9 @@ function StatusSheetForm({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="global">Global default</SelectItem>
-                {apps.map((a) => (
-                  <SelectItem key={a.id} value={String(a.id)}>
-                    {a.name}
+                {projects.map((p) => (
+                  <SelectItem key={p.id} value={String(p.id)}>
+                    {p.name}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -403,7 +404,7 @@ function StatusSheetForm({
 
         <div className="space-y-1.5">
           <Label htmlFor="sheet-status-weight">
-            {appId != null ? "Weight" : "Default weight"}
+            {projectId != null ? "Weight" : "Default weight"}
           </Label>
           <Input
             id="sheet-status-weight"

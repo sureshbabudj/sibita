@@ -15,7 +15,7 @@ function mockFetch(status: number, body?: unknown) {
 }
 
 const payload: IngestPayload = {
-  app_id: 1,
+  project_id: 1,
   kind_id: 3,
   name: "Ada",
   email: "ada@example.com",
@@ -36,11 +36,11 @@ describe("api", () => {
     localStorage.setItem("admin_secret", "top-secret");
     const fetchMock = mockFetch(200, []);
 
-    await api.listTickets({ app_id: 1, kind_id: 3, status_id: 2 });
+    await api.listTickets({ project_id: 1, kind_id: 3, status_id: 2 });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/tickets?app_id=1&kind_id=3&status_id=2");
+    expect(url).toBe("/api/tickets?project_id=1&kind_id=3&status_id=2");
     expect(init?.method).toBeUndefined();
     expect(init?.headers).toEqual({ "x-admin-secret": "top-secret" });
   });
@@ -53,7 +53,7 @@ describe("api", () => {
 
   it("throws ApiError carrying the status and backend error message on failure", async () => {
     mockFetch(409, { error: "still referenced by existing records" });
-    await expect(api.deleteApp(1)).rejects.toMatchObject({
+    await expect(api.deleteProject(1)).rejects.toMatchObject({
       name: "ApiError",
       status: 409,
       message: "still referenced by existing records",
@@ -108,24 +108,24 @@ describe("api", () => {
     expect(JSON.parse(String(init?.body))).toEqual(payload);
   });
 
-  it("manages apps, kinds, and statuses via admin routes", async () => {
+  it("manages projects, kinds, and statuses via admin routes", async () => {
     localStorage.setItem("admin_secret", "s");
     const fetchMock = mockFetch(201, { id: 1 });
 
-    await api.createApp({
+    await api.createProject({
       name: "FitTrack",
       global_kind_ids: [1, 3],
       local_kinds: [{ name: "Billing", key: "billing" }],
       statuses: [{ status_id: 1, weight: 0 }],
     });
-    await api.createAppKind(1, { name: "Crash", key: "crash" });
+    await api.createProjectKind(1, { name: "Crash", key: "crash" });
     await api.createGlobalKind({ name: "Billing", key: "billing" });
-    await api.updateAppStatuses(1, [{ status_id: 1, weight: 0 }]);
+    await api.updateProjectStatuses(1, [{ status_id: 1, weight: 0 }]);
 
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/apps");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/apps/1/kinds");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/projects");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/projects/1/kinds");
     expect(fetchMock.mock.calls[2][0]).toBe("/api/kinds");
-    expect(fetchMock.mock.calls[3][0]).toBe("/api/apps/1/statuses");
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/projects/1/statuses");
     expect(fetchMock.mock.calls[3][1]?.method).toBe("PUT");
   });
 

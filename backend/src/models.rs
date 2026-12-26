@@ -32,11 +32,11 @@ impl TicketPriority {
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
     Global,
-    App,
+    Project,
 }
 
 #[derive(Debug, FromRow, Clone)]
-pub struct AppRow {
+pub struct ProjectRow {
     pub id: i64,
     pub name: String,
     pub created_at: String,
@@ -45,7 +45,7 @@ pub struct AppRow {
 #[derive(Debug, FromRow, Clone)]
 pub struct KindRow {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub created_at: String,
@@ -54,7 +54,7 @@ pub struct KindRow {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Kind {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub scope: Scope,
@@ -63,14 +63,14 @@ pub struct Kind {
 
 impl From<KindRow> for Kind {
     fn from(row: KindRow) -> Self {
-        let scope = if row.app_id.is_none() {
+        let scope = if row.project_id.is_none() {
             Scope::Global
         } else {
-            Scope::App
+            Scope::Project
         };
         Self {
             id: row.id,
-            app_id: row.app_id,
+            project_id: row.project_id,
             name: row.name,
             key: row.key,
             scope,
@@ -82,7 +82,7 @@ impl From<KindRow> for Kind {
 #[derive(Debug, FromRow, Clone)]
 pub struct StatusRow {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub default_weight: i64,
@@ -91,7 +91,7 @@ pub struct StatusRow {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct Status {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub default_weight: i64,
@@ -100,14 +100,14 @@ pub struct Status {
 
 impl From<StatusRow> for Status {
     fn from(row: StatusRow) -> Self {
-        let scope = if row.app_id.is_none() {
+        let scope = if row.project_id.is_none() {
             Scope::Global
         } else {
-            Scope::App
+            Scope::Project
         };
         Self {
             id: row.id,
-            app_id: row.app_id,
+            project_id: row.project_id,
             name: row.name,
             key: row.key,
             default_weight: row.default_weight,
@@ -117,34 +117,34 @@ impl From<StatusRow> for Status {
 }
 
 #[derive(Debug, FromRow, Clone)]
-pub struct AppStatusRow {
+pub struct ProjectStatusRow {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub weight: i64,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct AppStatus {
+pub struct ProjectStatus {
     pub id: i64,
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub name: String,
     pub key: String,
     pub weight: i64,
     pub scope: Scope,
 }
 
-impl From<AppStatusRow> for AppStatus {
-    fn from(row: AppStatusRow) -> Self {
-        let scope = if row.app_id.is_none() {
+impl From<ProjectStatusRow> for ProjectStatus {
+    fn from(row: ProjectStatusRow) -> Self {
+        let scope = if row.project_id.is_none() {
             Scope::Global
         } else {
-            Scope::App
+            Scope::Project
         };
         Self {
             id: row.id,
-            app_id: row.app_id,
+            project_id: row.project_id,
             name: row.name,
             key: row.key,
             weight: row.weight,
@@ -154,7 +154,7 @@ impl From<AppStatusRow> for AppStatus {
 }
 
 #[derive(Debug, Deserialize, Clone)]
-pub struct AppStatusInput {
+pub struct ProjectStatusInput {
     pub status_id: i64,
     pub weight: i64,
 }
@@ -187,44 +187,44 @@ pub struct UpdateStatusPayload {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct UpdateAppStatusPayload {
+pub struct UpdateProjectStatusPayload {
     pub name: Option<String>,
     pub key: Option<String>,
     pub weight: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct UpdateAppStatusesPayload {
-    pub statuses: Vec<AppStatusInput>,
+pub struct UpdateProjectStatusesPayload {
+    pub statuses: Vec<ProjectStatusInput>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct App {
+pub struct Project {
     pub id: i64,
     pub name: String,
     pub global_kind_ids: Vec<i64>,
     pub kinds: Vec<Kind>,
-    pub statuses: Vec<AppStatus>,
+    pub statuses: Vec<ProjectStatus>,
     pub created_at: String,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct CreateAppPayload {
+pub struct CreateProjectPayload {
     pub name: String,
     #[serde(default)]
     pub global_kind_ids: Vec<i64>,
     #[serde(default)]
     pub local_kinds: Vec<LocalKindInput>,
-    pub statuses: Option<Vec<AppStatusInput>>,
+    pub statuses: Option<Vec<ProjectStatusInput>>,
     #[serde(default)]
     pub local_statuses: Vec<LocalStatusInput>,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct UpdateAppPayload {
+pub struct UpdateProjectPayload {
     pub name: Option<String>,
     pub global_kind_ids: Option<Vec<i64>>,
-    pub statuses: Option<Vec<AppStatusInput>>,
+    pub statuses: Option<Vec<ProjectStatusInput>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -252,8 +252,8 @@ pub struct EffectiveParams {
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 pub struct Ticket {
     pub id: i64,
-    pub app_id: i64,
-    pub app_name: String,
+    pub project_id: i64,
+    pub project_name: String,
     pub kind_id: i64,
     pub kind_name: String,
     pub kind_key: String,
@@ -269,7 +269,7 @@ pub struct Ticket {
 
 #[derive(Debug, Deserialize)]
 pub struct IngestPayload {
-    pub app_id: i64,
+    pub project_id: i64,
     pub kind_id: i64,
     #[serde(default)]
     pub name: String,
@@ -283,7 +283,7 @@ pub struct IngestPayload {
 
 #[derive(Debug, Deserialize)]
 pub struct ListParams {
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub kind_id: Option<i64>,
     pub status_id: Option<i64>,
     pub priority: Option<TicketPriority>,
@@ -293,7 +293,7 @@ pub struct ListParams {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdatePayload {
-    pub app_id: Option<i64>,
+    pub project_id: Option<i64>,
     pub kind_id: Option<i64>,
     pub status_id: Option<i64>,
     pub name: Option<String>,

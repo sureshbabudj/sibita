@@ -33,7 +33,7 @@ export function AccessGate({
           </div>
           <div>
             <h1 className="text-xl font-bold tracking-tight">Sibita</h1>
-            <p className="text-xs text-ink-400">App intake &amp; triage board</p>
+            <p className="text-xs text-ink-400">Project intake &amp; triage board</p>
           </div>
         </div>
         <form onSubmit={submit} className="space-y-4">

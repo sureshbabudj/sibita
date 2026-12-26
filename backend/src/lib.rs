@@ -15,16 +15,19 @@ use axum::{
 use axum_embed::{FallbackBehavior, ServeEmbed};
 use notifier::Notifier;
 use routes::{
-    apps::{create_app, delete_app, get_app, list_apps, update_app, update_app_statuses},
     health::health,
     ingest::ingest_ticket,
     kinds::{
-        create_app_kind, create_global_kind, delete_app_kind, delete_global_kind, list_app_kinds,
-        list_global_kinds, update_app_kind, update_global_kind,
+        create_global_kind, create_project_kind, delete_global_kind, delete_project_kind,
+        list_global_kinds, list_project_kinds, update_global_kind, update_project_kind,
+    },
+    projects::{
+        create_project, delete_project, get_project, list_projects, update_project,
+        update_project_statuses,
     },
     statuses::{
-        create_app_status, create_global_status, delete_app_status, delete_global_status,
-        list_app_statuses, list_global_statuses, update_app_status, update_global_status,
+        create_global_status, create_project_status, delete_global_status, delete_project_status,
+        list_global_statuses, list_project_statuses, update_global_status, update_project_status,
     },
     tickets::{delete_ticket, list_tickets, update_ticket},
 };
@@ -80,28 +83,30 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
     let app = Router::new()
         .route("/health", get(health))
         .merge(ingest_route)
-        .route("/api/apps", get(list_apps).post(create_app))
+        .route("/api/projects", get(list_projects).post(create_project))
         .route(
-            "/api/apps/{id}",
-            get(get_app).patch(update_app).delete(delete_app),
+            "/api/projects/{id}",
+            get(get_project)
+                .patch(update_project)
+                .delete(delete_project),
         )
         .route(
-            "/api/apps/{id}/statuses",
-            get(list_app_statuses)
-                .post(create_app_status)
-                .put(update_app_statuses),
+            "/api/projects/{id}/statuses",
+            get(list_project_statuses)
+                .post(create_project_status)
+                .put(update_project_statuses),
         )
         .route(
-            "/api/apps/{app_id}/statuses/{status_id}",
-            patch(update_app_status).delete(delete_app_status),
+            "/api/projects/{project_id}/statuses/{status_id}",
+            patch(update_project_status).delete(delete_project_status),
         )
         .route(
-            "/api/apps/{app_id}/kinds",
-            get(list_app_kinds).post(create_app_kind),
+            "/api/projects/{project_id}/kinds",
+            get(list_project_kinds).post(create_project_kind),
         )
         .route(
-            "/api/apps/{app_id}/kinds/{kind_id}",
-            patch(update_app_kind).delete(delete_app_kind),
+            "/api/projects/{project_id}/kinds/{kind_id}",
+            patch(update_project_kind).delete(delete_project_kind),
         )
         .route(
             "/api/kinds",

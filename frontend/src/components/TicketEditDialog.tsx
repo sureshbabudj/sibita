@@ -18,37 +18,37 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { AppRecord, Ticket, TicketPatch } from "@/types";
+import type { ProjectRecord, Ticket, TicketPatch } from "@/types";
 
 export function TicketEditDialog({
   ticket,
-  apps,
+  projects,
   open,
   onOpenChange,
   onSave,
 }: {
   ticket: Ticket;
-  apps: AppRecord[];
+  projects: ProjectRecord[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSave: (id: number, patch: TicketPatch) => void;
 }) {
   const [draft, setDraft] = useState<Ticket>(ticket);
-  const selectedApp = apps.find((a) => a.id === draft.app_id);
-  const kinds = selectedApp?.kinds ?? [];
-  const statuses = selectedApp?.statuses ?? [];
+  const selectedProject = projects.find((p) => p.id === draft.project_id);
+  const kinds = selectedProject?.kinds ?? [];
+  const statuses = selectedProject?.statuses ?? [];
 
-  const handleAppChange = (rawId: string) => {
-    const nextAppId = Number(rawId);
-    const nextApp = apps.find((a) => a.id === nextAppId);
-    const keepKind = nextApp?.kinds.some((k) => k.id === draft.kind_id);
-    const fallbackKind = nextApp?.kinds[0];
-    const keepStatus = nextApp?.statuses.some((s) => s.id === draft.status_id);
-    const fallbackStatus = nextApp?.statuses[0];
+  const handleProjectChange = (rawId: string) => {
+    const nextProjectId = Number(rawId);
+    const nextProject = projects.find((p) => p.id === nextProjectId);
+    const keepKind = nextProject?.kinds.some((k) => k.id === draft.kind_id);
+    const fallbackKind = nextProject?.kinds[0];
+    const keepStatus = nextProject?.statuses.some((s) => s.id === draft.status_id);
+    const fallbackStatus = nextProject?.statuses[0];
     setDraft({
       ...draft,
-      app_id: nextAppId,
-      app_name: nextApp?.name ?? draft.app_name,
+      project_id: nextProjectId,
+      project_name: nextProject?.name ?? draft.project_name,
       kind_id: keepKind ? draft.kind_id : (fallbackKind?.id ?? 0),
       kind_name: keepKind ? draft.kind_name : (fallbackKind?.name ?? ""),
       kind_key: keepKind ? draft.kind_key : (fallbackKind?.key ?? ""),
@@ -84,7 +84,7 @@ export function TicketEditDialog({
     e.preventDefault();
     if (!draft.kind_id || !draft.status_id) return;
     onSave(draft.id, {
-      app_id: draft.app_id,
+      project_id: draft.project_id,
       kind_id: draft.kind_id,
       status_id: draft.status_id,
       name: draft.name,
@@ -101,22 +101,25 @@ export function TicketEditDialog({
         <DialogHeader>
           <DialogTitle>Edit issue #{ticket.id}</DialogTitle>
           <DialogDescription>
-            {ticket.kind_name} · {ticket.app_name}
+            {ticket.kind_name} · {ticket.project_name}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>App</Label>
-              <Select value={String(draft.app_id)} onValueChange={handleAppChange}>
-                <SelectTrigger aria-label="App">
+              <Label>Project</Label>
+              <Select
+                value={String(draft.project_id)}
+                onValueChange={handleProjectChange}
+              >
+                <SelectTrigger aria-label="Project">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {apps.map((a) => (
-                    <SelectItem key={a.id} value={String(a.id)}>
-                      {a.name}
+                  {projects.map((p) => (
+                    <SelectItem key={p.id} value={String(p.id)}>
+                      {p.name}
                     </SelectItem>
                   ))}
                 </SelectContent>

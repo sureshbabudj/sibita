@@ -5,10 +5,11 @@ export function isOpen(t: Ticket): boolean {
   return t.status_key.toLowerCase() !== "done";
 }
 
-/** Open count for one app ID, or for all apps when omitted. */
-export function openCount(tickets: Ticket[], appId?: number | null): number {
-  return tickets.filter((t) => isOpen(t) && (appId == null || t.app_id === appId))
-    .length;
+/** Open count for one project ID, or for all projects when omitted. */
+export function openCount(tickets: Ticket[], projectId?: number | null): number {
+  return tickets.filter(
+    (t) => isOpen(t) && (projectId == null || t.project_id === projectId),
+  ).length;
 }
 
 /** Backend emits SQLite UTC "YYYY-MM-DD HH:MM:SS" strings. */
