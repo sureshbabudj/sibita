@@ -40,7 +40,8 @@ pub async fn get_ticket_details(
          FROM ticket_comments c
          LEFT JOIN users u ON u.id = c.user_id
          WHERE c.ticket_id = ?
-         ORDER BY c.id DESC",
+         ORDER BY c.id DESC
+         LIMIT 50",
     )
     .bind(id)
     .fetch_all(&state.read_db)
@@ -52,7 +53,8 @@ pub async fn get_ticket_details(
          FROM ticket_work_logs w
          LEFT JOIN users u ON u.id = w.user_id
          WHERE w.ticket_id = ?
-         ORDER BY w.id DESC",
+         ORDER BY w.id DESC
+         LIMIT 50",
     )
     .bind(id)
     .fetch_all(&state.read_db)
@@ -64,7 +66,8 @@ pub async fn get_ticket_details(
          FROM ticket_attachments a
          LEFT JOIN users u ON u.id = a.user_id
          WHERE a.ticket_id = ?
-         ORDER BY a.id DESC",
+         ORDER BY a.id DESC
+         LIMIT 50",
     )
     .bind(id)
     .fetch_all(&state.read_db)
@@ -94,31 +97,23 @@ pub async fn get_ticket_details(
     .fetch_all(&state.read_db)
     .await?;
 
-    let (votes_count,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM ticket_votes WHERE ticket_id = ?")
-            .bind(id)
-            .fetch_one(&state.read_db)
-            .await?;
-    let (has_voted,): (i64,) = sqlx::query_as(
-        "SELECT EXISTS(SELECT 1 FROM ticket_votes WHERE ticket_id = ? AND user_id = ?)",
-    )
-    .bind(id)
-    .bind(user.id)
-    .fetch_one(&state.read_db)
-    .await?;
-
-    let (watchers_count,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM ticket_watchers WHERE ticket_id = ?")
-            .bind(id)
-            .fetch_one(&state.read_db)
-            .await?;
-    let (is_watching,): (i64,) = sqlx::query_as(
-        "SELECT EXISTS(SELECT 1 FROM ticket_watchers WHERE ticket_id = ? AND user_id = ?)",
-    )
-    .bind(id)
-    .bind(user.id)
-    .fetch_one(&state.read_db)
-    .await?;
+    // Single round trip for vote/watch totals and current-user flags.
+    let (votes_count, has_voted, watchers_count, is_watching): (i64, i64, i64, i64) =
+        sqlx::query_as(
+            "SELECT
+                (SELECT COUNT(*) FROM ticket_votes WHERE ticket_id = ?),
+                EXISTS(SELECT 1 FROM ticket_votes WHERE ticket_id = ? AND user_id = ?),
+                (SELECT COUNT(*) FROM ticket_watchers WHERE ticket_id = ?),
+                EXISTS(SELECT 1 FROM ticket_watchers WHERE ticket_id = ? AND user_id = ?)",
+        )
+        .bind(id)
+        .bind(id)
+        .bind(user.id)
+        .bind(id)
+        .bind(id)
+        .bind(user.id)
+        .fetch_one(&state.read_db)
+        .await?;
 
     Ok(Json(TicketDetails {
         comments,

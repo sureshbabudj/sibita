@@ -1,0 +1,71 @@
+---
+title: UI and Workflows
+section: Architecture
+slug: architecture/ui-workflows
+order: 4
+---
+
+# UI and Workflows
+
+## Primary User Journey
+
+```mermaid
+flowchart TD
+    Login["Sign in"] --> Board["Kanban board"]
+    Login --> Issues["All issues"]
+    Board --> Sheet["Issue slide-over"]
+    Issues --> Sheet
+    Sheet --> Page["Full issue page"]
+    Board --> Drag["Change status by drag"]
+    Page --> Details["Comments, logs, and attachments"]
+    Page --> Fields["Assignee and labels"]
+    Login --> Projects["Projects"]
+    Projects --> Members["Project members"]
+    Login --> Account["Account"]
+    Account --> Sessions["Revoke sessions"]
+```
+
+## Issue Views
+
+| View | Use |
+| --- | --- |
+| Kanban board | Triage by project and status |
+| All Issues | Filter and sort across accessible projects |
+| Ticket slide-over | Fast contextual editing |
+| Full issue page | Bookmarkable, detailed issue view |
+| Public ingest | Submit issues without signing in |
+
+Clicking an issue title opens the slide-over. Clicking the issue ID navigates to the full page.
+
+## Project Workflow
+
+1. Create or select a project.
+2. Enable global kinds and add project-local kinds.
+3. Configure enabled statuses and unique weights.
+4. Add project members with owner, editor, or viewer roles.
+5. Create, import, or ingest issues.
+
+## Role Matrix
+
+| Role | Issue access | Administration |
+| --- | --- | --- |
+| Viewer | Read accessible projects and collaborate in allowed areas | Cannot edit issue fields or manage members |
+| Editor | Create and edit issues | Cannot manage project membership or delete issues |
+| Owner | Full issue workflow | Manage project members and invitations |
+| Superadmin | Cross-project user and audit access | Manage users and superadmin flags |
+
+Superadmins still need explicit owner or editor membership to create issues in a project.
+
+## Keyboard and Interaction Patterns
+
+| Shortcut or pattern | Behavior |
+| --- | --- |
+| `Ctrl/Cmd+K` | Open global search |
+| `m` | Focus the comment composer |
+| `Ctrl/Cmd+B`, `I`, `E`, `K` | Bold, italic, inline code, and link in the Markdown editor |
+| Drag card | Change status |
+| Issue title | Open slide-over |
+| Issue ID | Open full issue route |
+| Avatar menu | Access account and sign-out actions |
+
+For domain definitions, continue with [Core concepts](../01-overview/02-core-concepts.md).

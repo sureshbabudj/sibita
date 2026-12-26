@@ -128,10 +128,7 @@ pub async fn create_ticket(
     // Strictly require explicit owner/editor membership even for superadmins.
     require_project_member_role(&state.read_db, &user, body.project_id, Role::Editor).await?;
 
-    let (project_name, kind_name) =
-        db::resolve_project_and_kind(&state.read_db, body.project_id, body.kind_id).await?;
-    let (status_id, status_name) =
-        db::default_status_for_project(&state.read_db, body.project_id).await?;
+    let meta = db::resolve_ticket_create_meta(&state.read_db, body.project_id, body.kind_id).await?;
 
     let name = trim_cap(body.name.as_deref().unwrap_or(&user.username), 100);
     let email = trim_cap(body.email.as_deref().unwrap_or(&user.email), 150);
@@ -142,39 +139,56 @@ pub async fn create_ticket(
     let description = trim_cap(&body.description, 2000);
     let priority = body.priority.unwrap_or(TicketPriority::Normal);
 
-    let id = sqlx::query(
+    // Use INSERT ... RETURNING to avoid a post-write read round trip on read_db.
+    let (id, created_at): (i64, String) = sqlx::query_as(
         "INSERT INTO tickets (project_id, kind_id, status_id, name, email, title, description, priority, priority_rank)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         RETURNING id, created_at",
     )
     .bind(body.project_id)
     .bind(body.kind_id)
-    .bind(status_id)
+    .bind(meta.status_id)
     .bind(&name)
     .bind(&email)
     .bind(&title)
     .bind(&description)
     .bind(priority)
     .bind(priority.rank())
-    .execute(&state.write_db)
-    .await?
-    .last_insert_rowid();
+    .fetch_one(&state.write_db)
+    .await?;
 
     state.notifier.enqueue(TicketNotification {
-        project: project_name,
-        kind: kind_name,
-        status: status_name,
+        project: meta.project_name.clone(),
+        kind: meta.kind_name.clone(),
+        status: meta.status_name.clone(),
         priority,
+        name: name.clone(),
+        email: email.clone(),
+        title: title.clone(),
+        description: description.clone(),
+    });
+
+    let ticket = Ticket {
+        id,
+        project_id: body.project_id,
+        project_name: meta.project_name,
+        kind_id: body.kind_id,
+        kind_name: meta.kind_name,
+        kind_key: meta.kind_key,
+        status_id: meta.status_id,
+        status_name: meta.status_name,
+        status_key: meta.status_key,
         name,
         email,
         title,
         description,
-    });
-
-    let sql = format!("{TICKET_SELECT} WHERE t.id = ?");
-    let ticket = sqlx::query_as::<_, Ticket>(&sql)
-        .bind(id)
-        .fetch_one(&state.read_db)
-        .await?;
+        priority,
+        assignee_id: None,
+        assignee_username: None,
+        labels: String::new(),
+        updated_at: created_at.clone(),
+        created_at,
+    };
 
     Ok((StatusCode::CREATED, Json(ticket)))
 }

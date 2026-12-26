@@ -1,0 +1,231 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowLeftIcon,
+  BookOpenIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  SearchIcon,
+} from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { cn } from "@/lib/utils";
+import { DocMarkdown } from "./DocMarkdown";
+import { ALL_DOCS, resolveDocHref, searchDocs } from "./loadDocs";
+import type { DocPage } from "./types";
+
+export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+
+  const routeSlug = decodeURIComponent(
+    location.pathname.replace(/^\/docs\/?/, "").replace(/\/$/, ""),
+  );
+  const activeId =
+    ALL_DOCS.find((doc) => doc.slug === routeSlug)?.id ??
+    ALL_DOCS.find((doc) => doc.id === routeSlug)?.id ??
+    ALL_DOCS[0]?.id ??
+    "";
+
+  useEffect(() => {
+    if (ALL_DOCS.length && !routeSlug) {
+      navigate(`/docs/${ALL_DOCS[0].slug}`, { replace: true });
+    }
+  }, [navigate, routeSlug]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchRef.current?.focus();
+      }
+      if (event.key === "Escape" && document.activeElement === searchRef.current) {
+        setQuery("");
+        searchRef.current?.blur();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const filteredDocs = useMemo(() => searchDocs(ALL_DOCS, query), [query]);
+
+  const groupedDocs = useMemo(() => {
+    const map = new Map<string, DocPage[]>();
+    for (const doc of filteredDocs) {
+      const list = map.get(doc.section) ?? [];
+      list.push(doc);
+      map.set(doc.section, list);
+    }
+    return [...map.entries()];
+  }, [filteredDocs]);
+
+  const currentIndex = ALL_DOCS.findIndex((d) => d.id === activeId);
+  const currentDoc = currentIndex >= 0 ? ALL_DOCS[currentIndex] : ALL_DOCS[0];
+  const prevDoc = currentIndex > 0 ? ALL_DOCS[currentIndex - 1] : null;
+  const nextDoc =
+    currentIndex >= 0 && currentIndex < ALL_DOCS.length - 1
+      ? ALL_DOCS[currentIndex + 1]
+      : null;
+
+  const openDoc = (doc: DocPage) => {
+    setQuery("");
+    navigate(`/docs/${doc.slug}`);
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleInternalLink = (href: string) => {
+    if (!currentDoc) return;
+    const target = resolveDocHref(ALL_DOCS, currentDoc, href) ?? href;
+    const [path, hash] = target.split("#");
+    navigate(path);
+    if (hash) {
+      window.setTimeout(
+        () => document.getElementById(hash)?.scrollIntoView({ behavior: "smooth" }),
+        50,
+      );
+    } else {
+      window.scrollTo({ top: 0 });
+    }
+  };
+
+  if (!currentDoc) {
+    return (
+      <div className="p-8 text-sm text-muted-foreground">
+        No Markdown files found under <code>docs/</code>.
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid min-h-screen grid-cols-1 bg-background text-foreground md:grid-cols-[270px_minmax(0,1fr)]">
+      <aside className="flex flex-col border-b border-border bg-sidebar px-5 py-5 md:sticky md:top-0 md:h-screen md:overflow-y-auto md:border-r md:border-b-0">
+        <div className="mb-5 flex items-center gap-2">
+          <BookOpenIcon className="size-5 text-primary" aria-hidden />
+          <span className="text-sm font-bold tracking-tight text-foreground">
+            Sibita Docs
+          </span>
+          <span className="ml-auto rounded-full border border-border bg-card px-2 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+            {ALL_DOCS.length}
+          </span>
+        </div>
+
+        <div className="relative mb-5">
+          <SearchIcon
+            className="pointer-events-none absolute top-2.5 left-2.5 size-3.5 text-muted-foreground"
+            aria-hidden
+          />
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search docs…"
+            aria-label="Search docs"
+            className="h-8 w-full rounded-md border border-input bg-card pr-10 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
+          />
+          <kbd className="pointer-events-none absolute top-1.5 right-2 rounded border border-border bg-secondary px-1 py-0.5 font-mono text-[9px] text-muted-foreground">
+            ⌘K
+          </kbd>
+        </div>
+
+        <nav aria-label="Documentation" className="flex-1 space-y-5">
+          {groupedDocs.length === 0 ? (
+            <p className="px-2 text-xs text-muted-foreground">No matching pages.</p>
+          ) : (
+            groupedDocs.map(([section, docs]) => (
+              <div key={section}>
+                <p className="mb-1.5 px-2 font-mono text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                  {section}
+                </p>
+                <ul className="space-y-0.5">
+                  {docs.map((doc) => (
+                    <li key={doc.id}>
+                      <button
+                        type="button"
+                        onClick={() => openDoc(doc)}
+                        className={cn(
+                          "w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
+                          doc.id === currentDoc.id
+                            ? "bg-primary/12 font-semibold text-primary"
+                            : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                        )}
+                      >
+                        {doc.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))
+          )}
+        </nav>
+
+        <div className="mt-6 border-t border-border pt-4">
+          <Link
+            to="/tickets"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+          >
+            <ArrowLeftIcon className="size-3.5" aria-hidden />
+            {isAuthed ? "Back to workspace" : "Sign in to workspace"}
+          </Link>
+        </div>
+      </aside>
+
+      <main className="mx-auto w-full max-w-4xl px-6 py-10 md:px-12 md:py-14">
+        <p className="mb-2 font-mono text-[11px] font-semibold tracking-[0.16em] text-primary uppercase">
+          {currentDoc.section}
+        </p>
+
+        <article>
+          <DocMarkdown
+            content={currentDoc.content}
+            onInternalLink={handleInternalLink}
+          />
+        </article>
+
+        <div className="mt-12 flex items-stretch justify-between gap-4 border-t border-border pt-6">
+          {prevDoc ? (
+            <button
+              type="button"
+              onClick={() => openDoc(prevDoc)}
+              className="flex max-w-[48%] items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left text-xs transition-colors hover:border-border hover:bg-card"
+            >
+              <ChevronLeftIcon className="size-4 shrink-0 text-primary" aria-hidden />
+              <div>
+                <div className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+                  Previous
+                </div>
+                <div className="mt-0.5 font-semibold text-foreground">
+                  {prevDoc.title}
+                </div>
+              </div>
+            </button>
+          ) : (
+            <span />
+          )}
+
+          {nextDoc ? (
+            <button
+              type="button"
+              onClick={() => openDoc(nextDoc)}
+              className="flex max-w-[48%] items-center justify-end gap-2 rounded-lg border border-transparent px-2 py-2 text-right text-xs transition-colors hover:border-border hover:bg-card"
+            >
+              <div>
+                <div className="font-mono text-[10px] tracking-wider text-muted-foreground uppercase">
+                  Next
+                </div>
+                <div className="mt-0.5 font-semibold text-foreground">
+                  {nextDoc.title}
+                </div>
+              </div>
+              <ChevronRightIcon className="size-4 shrink-0 text-primary" aria-hidden />
+            </button>
+          ) : (
+            <span />
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}

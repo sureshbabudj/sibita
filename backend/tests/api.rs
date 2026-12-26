@@ -707,3 +707,54 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
         .iter()
         .any(|e| e["action"] == "user.disable" && e["outcome"] == "denied"));
 }
+
+#[tokio::test]
+async fn sqlite_foreign_keys_and_session_query_plan() {
+    let db_path = std::env::temp_dir().join(format!("sibita_fk_qp_{}.db", std::process::id()));
+    let db_url = format!("sqlite:{}?mode=rwc", db_path.display());
+    let pools = db::init_pools(&db_url).await;
+
+    let (w_fk,): (i64,) = sqlx::query_as("PRAGMA foreign_keys")
+        .fetch_one(&pools.write)
+        .await
+        .unwrap();
+    assert_eq!(w_fk, 1, "writer must enforce PRAGMA foreign_keys=ON");
+
+    // Acquire multiple reader connections concurrently to confirm every reader enforces foreign_keys=ON.
+    let mut r_conns = Vec::new();
+    for _ in 0..2 {
+        r_conns.push(pools.read.acquire().await.unwrap());
+    }
+    for conn in &mut r_conns {
+        let (r_fk,): (i64,) = sqlx::query_as("PRAGMA foreign_keys")
+            .fetch_one(&mut **conn)
+            .await
+            .unwrap();
+        assert_eq!(r_fk, 1, "reader must enforce PRAGMA foreign_keys=ON");
+    }
+    drop(r_conns);
+
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN
+         SELECT u.id, u.email, u.username, u.is_active, u.is_superadmin
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         WHERE s.token_hash = 'abc' AND s.expires_at > 0",
+    )
+    .fetch_all(&pools.read)
+    .await
+    .unwrap();
+    let details: Vec<&str> = plan.iter().map(|r| r.3.as_str()).collect();
+    assert!(
+        details
+            .iter()
+            .all(|line| !line.contains("SCAN") && line.contains("SEARCH")),
+        "expected pure index SEARCH plan for session lookup, got: {details:?}"
+    );
+
+    pools.read.close().await;
+    pools.write.close().await;
+    let _ = std::fs::remove_file(&db_path);
+    let _ = std::fs::remove_file(format!("{}-wal", db_path.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", db_path.display()));
+}

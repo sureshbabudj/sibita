@@ -22,10 +22,19 @@ pub struct DbPools {
     pub read: SqlitePool,
 }
 
-/// Initializes a single-writer pool (max=1) and a read-only pool (max=2) with `foreign_keys=ON` on both.
+/// Initializes a single-writer pool (max=1) and a read-only pool (max=2 on 1-core,
+/// max=4 on multi-core, override with `READ_DB_MAX_CONNECTIONS`) with `foreign_keys=ON` on both.
 /// For `sqlite::memory:`, shares the single pool so tests see one database.
 pub async fn init_pools(db_url: &str) -> DbPools {
     let is_memory = db_url.contains(":memory:");
+    let default_read_conns: u32 = std::thread::available_parallelism()
+        .map(|n| if n.get() >= 2 { 4 } else { 2 })
+        .unwrap_or(2);
+    let read_max_conns: u32 = std::env::var("READ_DB_MAX_CONNECTIONS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u32>().ok())
+        .map(|n| n.clamp(1, 8))
+        .unwrap_or(default_read_conns);
 
     let write_opts = SqliteConnectOptions::from_str(db_url)
         .expect("Invalid DATABASE_URL")
@@ -64,7 +73,7 @@ pub async fn init_pools(db_url: &str) -> DbPools {
         .pragma("cache_size", "-2000");
 
     let read = SqlitePoolOptions::new()
-        .max_connections(2)
+        .max_connections(read_max_conns)
         .acquire_timeout(Duration::from_secs(5))
         .connect_with(read_opts)
         .await
@@ -396,6 +405,77 @@ pub async fn list_projects_with_kinds(
 }
 
 /// Validates that `project_id` exists and `kind_id` is allowed for it, returning `(project_name, kind_name)`.
+#[derive(Debug, Clone)]
+pub struct TicketCreateMeta {
+    pub project_name: String,
+    pub kind_name: String,
+    pub kind_key: String,
+    pub status_id: i64,
+    pub status_name: String,
+    pub status_key: String,
+}
+
+/// Validates `(project_id, kind_id)` and resolves the project's default status in one pass,
+/// returning all display names and keys so `create_ticket` avoids a post-write read round trip.
+pub async fn resolve_ticket_create_meta(
+    pool: &SqlitePool,
+    project_id: i64,
+    kind_id: i64,
+) -> Result<TicketCreateMeta, AppError> {
+    let project = fetch_project_row(pool, project_id)
+        .await?
+        .ok_or_else(|| AppError::bad_request("unknown project"))?;
+
+    let kind = sqlx::query_as::<_, KindRow>(
+        "SELECT id, project_id, name, key, created_at FROM kinds WHERE id = ?",
+    )
+    .bind(kind_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::bad_request("invalid kind for project"))?;
+
+    let allowed = match kind.project_id {
+        Some(owner) => owner == project.id,
+        None => {
+            let row: Option<(i64,)> = sqlx::query_as(
+                "SELECT 1 FROM project_global_kinds WHERE project_id = ? AND kind_id = ?",
+            )
+            .bind(project.id)
+            .bind(kind.id)
+            .fetch_optional(pool)
+            .await?;
+            row.is_some()
+        }
+    };
+    if !allowed {
+        return Err(AppError::bad_request("kind is not enabled for project"));
+    }
+
+    let status: Option<(i64, String, String)> = sqlx::query_as(
+        "SELECT s.id, s.name, s.key
+         FROM project_statuses p
+         JOIN statuses s ON s.id = p.status_id
+         WHERE p.project_id = ?
+         ORDER BY p.weight ASC, s.id ASC
+         LIMIT 1",
+    )
+    .bind(project_id)
+    .fetch_optional(pool)
+    .await?;
+
+    let (status_id, status_name, status_key) =
+        status.ok_or_else(|| AppError::bad_request("project has no enabled statuses"))?;
+
+    Ok(TicketCreateMeta {
+        project_name: project.name,
+        kind_name: kind.name,
+        kind_key: kind.key,
+        status_id,
+        status_name,
+        status_key,
+    })
+}
+
 pub async fn resolve_project_and_kind(
     pool: &SqlitePool,
     project_id: i64,

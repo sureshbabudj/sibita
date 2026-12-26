@@ -1,0 +1,66 @@
+---
+title: Integrations
+section: Operations
+slug: operations/integrations
+order: 3
+---
+
+# Integrations
+
+## Public Intake
+
+Send an issue to Sibita with `POST /ingest`:
+
+```bash
+curl -X POST https://tickets.example.com/ingest \
+  -H "Content-Type: application/json" \
+  -H "x-app-key: $APP_INGEST_KEY" \
+  -d '{
+    "project_id": 1,
+    "kind_id": 1,
+    "name": "Ada Lovelace",
+    "email": "ada@example.com",
+    "title": "Crash on launch",
+    "description": "The issue occurs after login.",
+    "website": ""
+  }'
+```
+
+| Field | Required | Notes |
+| --- | :---: | --- |
+| `project_id` | Yes | Existing project |
+| `kind_id` | Yes | Kind enabled for the project |
+| `title` | No | Defaults from description or reporter name |
+| `description` | No | Also accepts `message` as a compatibility alias |
+| `name` | No | Maximum 100 characters |
+| `email` | No | Maximum 150 characters |
+| `website` | No | Honeypot; non-empty values are silently dropped |
+
+Public submissions always receive `normal` priority and the project's default status.
+
+The request is deduplicated by project, email, title, and description within five minutes. It also passes IP rate limiting and a hidden honeypot check.
+
+## Discord
+
+Set `DISCORD_WEBHOOK_URL` to a valid HTTPS webhook.
+
+- New issues enqueue on a bounded channel with capacity 100.
+- A worker sends a formatted Markdown notification.
+- `@everyone` and `@here` are disabled.
+- Messages are truncated safely at UTF-8 boundaries.
+- Queued messages drain during graceful shutdown.
+
+If Discord is slow or unavailable, HTTP intake and issue creation should remain responsive due to bounded asynchronous delivery.
+
+Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
+
+## Issue Export
+
+Issue views can export:
+
+| Format | Contents |
+| --- | --- |
+| JSON | Ticket metadata and detail collections |
+| Markdown | Project, kind, status, priority, reporter, assignee, labels, and description |
+
+For exact endpoints and payloads, use [API reference](../05-reference/01-api.md).

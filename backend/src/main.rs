@@ -80,10 +80,14 @@ async fn main() {
         }
     });
 
-    let addr = SocketAddr::from(([0, 0, 0, 0], 8080));
+    let port: u16 = std::env::var("PORT")
+        .ok()
+        .and_then(|s| s.trim().parse().ok())
+        .unwrap_or(8080);
+    let addr = SocketAddr::from(([0, 0, 0, 0], port));
     let listener = tokio::net::TcpListener::bind(addr)
         .await
-        .expect("Failed to bind port 8080");
+        .unwrap_or_else(|e| panic!("Failed to bind port {port}: {e}"));
     tracing::info!(%addr, "Sibita listening");
 
     axum::serve(

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Suspense, lazy, useMemo, useState } from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import {
+  BookOpenIcon,
   ChevronDownIcon,
   CircleDotIcon,
   FolderIcon,
@@ -56,6 +57,8 @@ import { TeamPage } from "@/pages/TeamPage";
 import { TicketDetailPage } from "@/pages/TicketDetailPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 import type { AuthUser } from "@/types";
+
+const DocsPage = lazy(() => import("@/pages/DocsPage"));
 
 const Icon = () => (
   <svg
@@ -129,9 +132,11 @@ function DeskRoutes() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(true);
 
+  const isDocsRoute = location.pathname.startsWith("/docs");
   const meQuery = useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => api.me(),
+    enabled: !isDocsRoute,
     retry: false,
   });
 
@@ -180,6 +185,21 @@ function DeskRoutes() {
     void qc.invalidateQueries({ queryKey: ["statuses"] });
     void qc.invalidateQueries({ queryKey: ["tickets"] });
   };
+
+  // Embedded documentation route stays accessible whether signed in or not (lazy chunk).
+  if (isDocsRoute) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+            Loading documentation…
+          </div>
+        }
+      >
+        <DocsPage isAuthed={isAuthed} />
+      </Suspense>
+    );
+  }
 
   // Invitation redemption route stays accessible whether signed in or not.
   if (location.pathname.startsWith("/invite")) {
@@ -247,6 +267,7 @@ function DeskRoutes() {
         {canManageTeam && (
           <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
         )}
+        <RailIconLink to="/docs" icon={BookOpenIcon} label="Docs" />
       </nav>
 
       <div className="mt-2">
@@ -339,6 +360,12 @@ function DeskRoutes() {
               onClick={() => setSidebarOpen(false)}
             />
           )}
+          <SidebarLink
+            to="/docs"
+            icon={BookOpenIcon}
+            label="Docs"
+            onClick={() => setSidebarOpen(false)}
+          />
         </div>
 
         <div>

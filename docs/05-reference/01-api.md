@@ -1,0 +1,134 @@
+---
+title: HTTP API
+section: Reference
+slug: reference/api
+order: 1
+---
+
+# HTTP API
+
+All `/api/*` routes use JSON. Cookie-authenticated mutations require an exact allowed `Origin`. Public `/ingest` uses `x-app-key`.
+
+## Authentication
+
+| Method | Path | Purpose | Access |
+| --- | --- | --- | --- |
+| `POST` | `/api/auth/login` | Create session | Public |
+| `POST` | `/api/auth/logout` | Revoke current session | Authenticated |
+| `POST` | `/api/auth/logout-all` | Revoke all user sessions | Authenticated |
+| `GET` | `/api/auth/me` | Current user and memberships | Authenticated |
+| `PATCH` | `/api/auth/me` | Update username or email | Authenticated |
+| `DELETE` | `/api/auth/me` | Delete own account | Authenticated |
+| `POST` | `/api/auth/password` | Change password | Authenticated |
+
+## Users and Audit
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/users` | List users |
+| `PATCH` | `/api/users/{id}` | Update user |
+| `DELETE` | `/api/users/{id}` | Delete user |
+| `POST` | `/api/users/{id}/disable` | Disable user |
+| `POST` | `/api/users/{id}/enable` | Enable user |
+| `PATCH` | `/api/users/{id}/superadmin` | Grant or revoke superadmin |
+| `GET` | `/api/audit?limit=100` | Recent audit events |
+
+These routes require superadmin scope.
+
+## Projects and Membership
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET`, `POST` | `/api/projects` | List or create projects |
+| `GET`, `PATCH`, `DELETE` | `/api/projects/{id}` | Read, update, or delete project |
+| `GET`, `POST` | `/api/projects/{id}/members` | List or add project members |
+| `PATCH`, `DELETE` | `/api/projects/{project_id}/members/{user_id}` | Change or remove member |
+| `GET`, `POST` | `/api/projects/{project_id}/invitations` | List or create invitations |
+| `DELETE` | `/api/projects/{project_id}/invitations/{invite_id}` | Revoke invitation |
+
+Invitation redemption routes:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/api/invitations/preview` | Preview an invitation by token |
+| `POST` | `/api/invitations/accept` | Accept an invitation |
+
+## Kinds and Statuses
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET`, `POST` | `/api/kinds` | Global kinds |
+| `PATCH`, `DELETE` | `/api/kinds/{id}` | Update or delete global kind |
+| `GET`, `POST` | `/api/projects/{project_id}/kinds` | Project kinds |
+| `PATCH`, `DELETE` | `/api/projects/{project_id}/kinds/{kind_id}` | Update or delete project kind |
+| `GET`, `POST` | `/api/statuses` | Global statuses |
+| `PATCH`, `DELETE` | `/api/statuses/{id}` | Update or delete global status |
+| `GET`, `POST` | `/api/projects/{project_id}/statuses` | Project statuses |
+| `PUT` | `/api/projects/{project_id}/statuses` | Replace enabled project statuses |
+| `PATCH`, `DELETE` | `/api/projects/{project_id}/statuses/{status_id}` | Update or delete project status |
+
+## Tickets
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/tickets` | List accessible tickets |
+| `POST` | `/api/tickets` | Create ticket |
+| `GET`, `PATCH`, `DELETE` | `/api/tickets/{id}` | Read, update, or delete ticket |
+| `GET` | `/api/tickets/{id}/details` | Comments, logs, attachments, history, votes, and watches |
+| `POST`, `PATCH`, `DELETE` | `/api/tickets/{id}/comments/{comment_id?}` | Comment lifecycle |
+| `POST`, `PATCH`, `DELETE` | `/api/tickets/{id}/work-logs/{log_id?}` | Work-log lifecycle |
+| `POST`, `DELETE` | `/api/tickets/{id}/attachments/{att_id?}` | URL attachment lifecycle |
+| `POST` | `/api/tickets/{id}/vote` | Toggle current-user vote |
+| `POST` | `/api/tickets/{id}/watch` | Toggle current-user watch |
+
+## Ticket Filters
+
+`GET /api/tickets` accepts:
+
+| Query | Type | Purpose |
+| --- | --- | --- |
+| `project_id` | integer | Restrict to project |
+| `kind_id` | integer | Restrict to kind |
+| `status_id` | integer | Restrict to status |
+| `priority` | `low`, `normal`, `high` | Restrict to priority |
+| `before_id` | integer | Cursor-based backward pagination |
+| `limit` | integer | 1 to 500 rows |
+
+The default limit is 50. Results are ordered by priority rank and descending ticket ID.
+
+## Public Ingest
+
+`POST /ingest` requires `x-app-key`.
+
+```json
+{
+  "project_id": 1,
+  "kind_id": 1,
+  "name": "Ada",
+  "email": "ada@example.com",
+  "title": "Crash on launch",
+  "description": "It occurs after login.",
+  "website": ""
+}
+```
+
+It returns `201 Created` for accepted and silent honeypot submissions, `429` for duplicate or rate-limited submissions, and `401` for a bad app key.
+
+## Error Shape
+
+```json
+{
+  "error": "human-readable message"
+}
+```
+
+| Status | Meaning |
+| --- | --- |
+| `400` | Invalid request or invalid metadata |
+| `401` | Missing or invalid authentication |
+| `403` | Authenticated but forbidden |
+| `404` | Resource not found or outside scope |
+| `409` | Conflict or protected referenced record |
+| `429` | Deduplication or rate limit |
+| `500` | Unexpected database or server failure |
+| `503` | Backpressure or service unavailable |
