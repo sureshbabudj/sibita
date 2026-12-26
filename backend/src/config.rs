@@ -1,6 +1,23 @@
 use reqwest::Url;
 use std::env;
 
+#[derive(Clone)]
+pub struct BootstrapAdmin {
+    pub email: String,
+    pub username: String,
+    pub password: String,
+}
+
+impl std::fmt::Debug for BootstrapAdmin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BootstrapAdmin")
+            .field("email", &self.email)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub database_url: String,
@@ -11,6 +28,7 @@ pub struct Config {
     pub cookie_secure: bool,
     pub allowed_origins: Vec<String>,
     pub trust_proxy_headers: bool,
+    pub bootstrap_admin: Option<BootstrapAdmin>,
 }
 
 impl Config {
@@ -34,6 +52,8 @@ impl Config {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let bootstrap_admin = optional_bootstrap_admin()?;
+
         Ok(Self {
             database_url,
             discord_webhook,
@@ -43,7 +63,33 @@ impl Config {
             cookie_secure,
             allowed_origins,
             trust_proxy_headers,
+            bootstrap_admin,
         })
+    }
+}
+
+fn optional_bootstrap_admin() -> Result<Option<BootstrapAdmin>, String> {
+    let read = |name: &str| {
+        env::var(name)
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let email = read("BOOTSTRAP_ADMIN_EMAIL");
+    let username = read("BOOTSTRAP_ADMIN_USERNAME");
+    let password = read("BOOTSTRAP_ADMIN_PASSWORD");
+
+    match (email, username, password) {
+        (None, None, None) => Ok(None),
+        (Some(email), Some(username), Some(password)) => Ok(Some(BootstrapAdmin {
+            email,
+            username,
+            password,
+        })),
+        _ => Err(
+            "BOOTSTRAP_ADMIN_EMAIL, BOOTSTRAP_ADMIN_USERNAME, and BOOTSTRAP_ADMIN_PASSWORD must all be set together"
+                .into(),
+        ),
     }
 }
 

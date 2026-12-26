@@ -25,6 +25,78 @@ async fn main() {
     let cfg = Config::from_env().unwrap_or_else(|err| panic!("Invalid configuration: {err}"));
 
     let pools = db::init_pools(&cfg.database_url).await;
+    let password_hash_limit = Arc::new(Semaphore::new(1));
+
+    if let Some(admin) = cfg.bootstrap_admin {
+        let email = auth::canonical_email(&admin.email)
+            .unwrap_or_else(|e| panic!("Invalid BOOTSTRAP_ADMIN_EMAIL: {e}"));
+        let username = auth::clean_username(&admin.username)
+            .unwrap_or_else(|e| panic!("Invalid BOOTSTRAP_ADMIN_USERNAME: {e}"));
+        auth::validate_password(&admin.password)
+            .unwrap_or_else(|e| panic!("Invalid BOOTSTRAP_ADMIN_PASSWORD: {e}"));
+
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
+            .fetch_one(&pools.read)
+            .await
+            .expect("Failed to check existing users");
+
+        if count == 0 {
+            let password_hash =
+                auth::hash_password(Arc::clone(&password_hash_limit), admin.password)
+                    .await
+                    .expect("Failed to hash BOOTSTRAP_ADMIN_PASSWORD");
+
+            let mut tx = db::begin_immediate(&pools.write)
+                .await
+                .expect("Failed to begin bootstrap transaction");
+            let (tx_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
+                .fetch_one(&mut *tx)
+                .await
+                .expect("Failed to re-check existing users");
+            if tx_count == 0 {
+                let uid = sqlx::query(
+                    "INSERT INTO users (email, username, password_hash, is_active, is_superadmin, created_at)
+                     VALUES (?, ?, ?, 1, 1, ?)",
+                )
+                .bind(&email)
+                .bind(&username)
+                .bind(&password_hash)
+                .bind(auth::unix_now())
+                .execute(&mut *tx)
+                .await
+                .expect("Failed to insert bootstrap superadmin")
+                .last_insert_rowid();
+
+                sibita::audit::record(
+                    &mut *tx,
+                    sibita::audit::AuditEntry {
+                        actor_user_id: Some(uid),
+                        target_user_id: Some(uid),
+                        project_id: None,
+                        action: "user.bootstrap_superadmin",
+                        outcome: sibita::audit::AuditOutcome::Allowed,
+                        request_id: None,
+                        detail: None,
+                    },
+                )
+                .await
+                .expect("Failed to record bootstrap audit event");
+                tx.commit()
+                    .await
+                    .expect("Failed to commit bootstrap transaction");
+                tracing::info!(
+                    user_id = uid,
+                    email = %email,
+                    "bootstrapped initial superadmin; remove BOOTSTRAP_ADMIN_PASSWORD from env"
+                );
+            } else {
+                tx.rollback().await.ok();
+            }
+        } else {
+            tracing::info!("skipping bootstrap admin; users already exist");
+        }
+    }
+
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .pool_max_idle_per_host(1)
@@ -45,7 +117,7 @@ async fn main() {
         cookie_secure: cfg.cookie_secure,
         allowed_origins: cfg.allowed_origins,
         trust_proxy_headers: cfg.trust_proxy_headers,
-        password_hash_limit: Arc::new(Semaphore::new(1)),
+        password_hash_limit,
         dummy_password_hash,
         auth_limiter: BoundedLimiter::default(),
         invite_limiter: BoundedLimiter::default(),
