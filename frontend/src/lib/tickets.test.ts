@@ -7,11 +7,14 @@ const base: Ticket = {
   app_id: 10,
   app_name: "FitTrack",
   kind_id: 3,
-  kind_name: "bug",
+  kind_name: "Bug",
+  kind_key: "bug",
+  status_id: 1,
+  status_name: "New",
+  status_key: "new",
   name: "Ada",
   email: "",
   message: "",
-  status: "new",
   priority: "normal",
   created_at: "2026-03-05 08:07:09",
 };
@@ -35,17 +38,17 @@ describe("ticket helpers", () => {
     expect(formatTimestamp("nope")).toBe("nope");
   });
 
-  it("treats everything but done as open", () => {
-    expect(isOpen(make({ status: "new" }))).toBe(true);
-    expect(isOpen(make({ status: "in_progress" }))).toBe(true);
-    expect(isOpen(make({ status: "done" }))).toBe(false);
+  it("treats everything whose status_key is not done as open", () => {
+    expect(isOpen(make({ status_key: "new" }))).toBe(true);
+    expect(isOpen(make({ status_key: "in_progress" }))).toBe(true);
+    expect(isOpen(make({ status_key: "done", status_name: "Completed" }))).toBe(false);
   });
 
   it("counts open tickets globally and per app ID", () => {
     const tickets = [
-      make({ id: 1, app_id: 10, status: "new" }),
-      make({ id: 2, app_id: 10, status: "done" }),
-      make({ id: 3, app_id: 20, app_name: "MealLoop", status: "in_progress" }),
+      make({ id: 1, app_id: 10, status_key: "new" }),
+      make({ id: 2, app_id: 10, status_key: "done" }),
+      make({ id: 3, app_id: 20, app_name: "MealLoop", status_key: "in_progress" }),
     ];
     expect(openCount(tickets)).toBe(2);
     expect(openCount(tickets, 10)).toBe(1);

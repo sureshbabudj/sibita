@@ -9,11 +9,14 @@ const ticket: Ticket = {
   app_id: 1,
   app_name: "FitTrack",
   kind_id: 3,
-  kind_name: "bug",
+  kind_name: "Bug",
+  kind_key: "bug",
+  status_id: 1,
+  status_name: "New",
+  status_key: "new",
   name: "Ada Lovelace",
   email: "ada@example.com",
   message: "Crash on launch after the latest update.",
-  status: "new",
   priority: "high",
   created_at: "2026-03-05 08:07:09",
 };
@@ -29,11 +32,12 @@ function setup(overrides: Partial<Ticket> = {}) {
 }
 
 describe("TicketRow", () => {
-  it("shows the ticket identity, message, and priority", () => {
+  it("shows the ticket identity, message, status, and priority", () => {
     setup();
     expect(screen.getByText("0042")).toBeInTheDocument();
     expect(screen.getByText("FitTrack")).toBeInTheDocument();
     expect(screen.getByText("Bug")).toBeInTheDocument();
+    expect(screen.getByText("New")).toBeInTheDocument();
     expect(screen.getByText("Ada Lovelace")).toBeInTheDocument();
     expect(screen.getByText("ada@example.com")).toBeInTheDocument();
     expect(
@@ -69,13 +73,9 @@ describe("TicketRow", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it("forwards status and priority changes to onUpdate", async () => {
+  it("forwards priority changes to onUpdate", async () => {
     const user = userEvent.setup();
     const { onUpdate } = setup();
-
-    await user.click(screen.getByRole("combobox", { name: /status for fittrack #42/i }));
-    await user.click(screen.getByRole("option", { name: "In Progress" }));
-    expect(onUpdate).toHaveBeenCalledWith(42, { status: "in_progress" });
 
     await user.click(
       screen.getByRole("combobox", { name: /priority for fittrack #42/i }),

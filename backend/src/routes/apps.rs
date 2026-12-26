@@ -2,7 +2,10 @@ use crate::{
     auth::check_secret,
     db,
     error::AppError,
-    models::{trim_cap, App, CreateAppPayload, UpdateAppPayload},
+    models::{
+        clean_key, trim_cap, App, AppStatus, AppStatusInput, CreateAppPayload, LocalKindInput,
+        LocalStatusInput, UpdateAppPayload, UpdateAppStatusesPayload,
+    },
     AppState,
 };
 use axum::{
@@ -12,16 +15,107 @@ use axum::{
 };
 use std::{collections::HashSet, sync::Arc};
 
-fn clean_local_kinds(raw: &[String]) -> Vec<String> {
-    let mut seen = HashSet::new();
+fn clean_local_kinds(raw: &[LocalKindInput]) -> Result<Vec<(String, String)>, AppError> {
+    let mut seen_names = HashSet::new();
+    let mut seen_keys = HashSet::new();
     let mut out = Vec::new();
     for item in raw {
-        let name = trim_cap(item, 32);
-        if !name.is_empty() && seen.insert(name.to_lowercase()) {
-            out.push(name);
+        let name = trim_cap(&item.name, 40);
+        if name.is_empty() {
+            return Err(AppError::bad_request("kind name must not be empty"));
         }
+        let key = clean_key(&item.key, 32)?;
+        if !seen_names.insert(name.to_lowercase()) {
+            return Err(AppError::conflict(format!("duplicate kind name '{name}'")));
+        }
+        if !seen_keys.insert(key.clone()) {
+            return Err(AppError::conflict(format!("duplicate kind key '{key}'")));
+        }
+        out.push((name, key));
     }
-    out
+    Ok(out)
+}
+
+fn clean_local_statuses(raw: &[LocalStatusInput]) -> Result<Vec<(String, String, i64)>, AppError> {
+    let mut seen_names = HashSet::new();
+    let mut seen_keys = HashSet::new();
+    let mut out = Vec::new();
+    for item in raw {
+        let name = trim_cap(&item.name, 40);
+        if name.is_empty() {
+            return Err(AppError::bad_request("status name must not be empty"));
+        }
+        let key = clean_key(&item.key, 32)?;
+        if !seen_names.insert(name.to_lowercase()) {
+            return Err(AppError::conflict(format!(
+                "duplicate status name '{name}'"
+            )));
+        }
+        if !seen_keys.insert(key.clone()) {
+            return Err(AppError::conflict(format!("duplicate status key '{key}'")));
+        }
+        out.push((name, key, item.weight));
+    }
+    Ok(out)
+}
+
+async fn default_initial_statuses(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+) -> Result<Vec<AppStatusInput>, AppError> {
+    let rows: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT id, default_weight FROM statuses WHERE app_id IS NULL AND id IN (1, 2, 4) ORDER BY default_weight ASC, id ASC",
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    if rows.is_empty() {
+        return Err(AppError::bad_request(
+            "select at least 1 status for the app",
+        ));
+    }
+    Ok(rows
+        .into_iter()
+        .map(|(status_id, weight)| AppStatusInput { status_id, weight })
+        .collect())
+}
+
+async fn replace_app_statuses(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    app_id: i64,
+    inputs: &[AppStatusInput],
+) -> Result<(), AppError> {
+    let validated = db::validate_app_statuses(&mut **tx, Some(app_id), inputs).await?;
+
+    // Prevent disabling any status that still has tickets on this app.
+    let mut qb = sqlx::QueryBuilder::new("SELECT status_id FROM tickets WHERE app_id = ");
+    qb.push_bind(app_id);
+    qb.push(" AND status_id NOT IN (");
+    let mut sep = qb.separated(", ");
+    for item in &validated {
+        sep.push_bind(item.status_id);
+    }
+    sep.push_unseparated(") LIMIT 1");
+    let in_use: Option<(i64,)> = qb.build_query_as().fetch_optional(&mut **tx).await?;
+    if in_use.is_some() {
+        return Err(AppError::conflict(
+            "cannot disable status that is assigned to existing tickets",
+        ));
+    }
+
+    sqlx::query("DELETE FROM app_statuses WHERE app_id = ?")
+        .bind(app_id)
+        .execute(&mut **tx)
+        .await?;
+
+    for item in &validated {
+        sqlx::query("INSERT INTO app_statuses (app_id, status_id, weight) VALUES (?, ?, ?)")
+            .bind(app_id)
+            .bind(item.status_id)
+            .bind(item.weight)
+            .execute(&mut **tx)
+            .await?;
+    }
+
+    Ok(())
 }
 
 pub async fn list_apps(
@@ -44,6 +138,29 @@ pub async fn get_app(
     Ok(Json(app))
 }
 
+pub async fn update_app_statuses(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(body): Json<UpdateAppStatusesPayload>,
+) -> Result<Json<Vec<AppStatus>>, AppError> {
+    check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
+
+    let mut tx = state.db.begin().await?;
+    let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM apps WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if exists.is_none() {
+        return Err(AppError::NotFound);
+    }
+
+    replace_app_statuses(&mut tx, id, &body.statuses).await?;
+    tx.commit().await?;
+
+    Ok(Json(db::list_statuses_for_app(&state.db, id, true).await?))
+}
+
 pub async fn create_app(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -53,18 +170,26 @@ pub async fn create_app(
 
     let name = trim_cap(&body.name, 64);
     if name.is_empty() {
-        return Err(AppError::BadRequest("name must not be empty"));
+        return Err(AppError::bad_request("name must not be empty"));
     }
 
-    let local_kinds = clean_local_kinds(&body.local_kinds);
+    let local_kinds = clean_local_kinds(&body.local_kinds)?;
+    let local_statuses = clean_local_statuses(&body.local_statuses)?;
+
     let mut tx = state.db.begin().await?;
     let global_ids = db::validate_global_kind_ids(&mut *tx, &body.global_kind_ids).await?;
 
     if global_ids.is_empty() && local_kinds.is_empty() {
-        return Err(AppError::BadRequest(
+        return Err(AppError::bad_request(
             "select at least 1 global kind or add an app-specific kind",
         ));
     }
+
+    let mut status_inputs = match body.statuses {
+        Some(list) => list,
+        None if local_statuses.is_empty() => default_initial_statuses(&mut tx).await?,
+        None => Vec::new(),
+    };
 
     let id = sqlx::query("INSERT INTO apps (name) VALUES (?)")
         .bind(&name)
@@ -80,10 +205,39 @@ pub async fn create_app(
             .await?;
     }
 
-    for kind_name in &local_kinds {
-        sqlx::query("INSERT INTO kinds (app_id, name) VALUES (?, ?)")
+    for (kind_name, kind_key) in &local_kinds {
+        sqlx::query("INSERT INTO kinds (app_id, name, key) VALUES (?, ?, ?)")
             .bind(id)
             .bind(kind_name)
+            .bind(kind_key)
+            .execute(&mut *tx)
+            .await?;
+    }
+    db::check_no_kind_collision(&mut *tx, id, &global_ids).await?;
+
+    for (s_name, s_key, s_weight) in &local_statuses {
+        let status_id = sqlx::query(
+            "INSERT INTO statuses (app_id, name, key, default_weight) VALUES (?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(s_name)
+        .bind(s_key)
+        .bind(*s_weight)
+        .execute(&mut *tx)
+        .await?
+        .last_insert_rowid();
+        status_inputs.push(AppStatusInput {
+            status_id,
+            weight: *s_weight,
+        });
+    }
+
+    let validated_statuses = db::validate_app_statuses(&mut *tx, Some(id), &status_inputs).await?;
+    for s in &validated_statuses {
+        sqlx::query("INSERT INTO app_statuses (app_id, status_id, weight) VALUES (?, ?, ?)")
+            .bind(id)
+            .bind(s.status_id)
+            .bind(s.weight)
             .execute(&mut *tx)
             .await?;
     }
@@ -106,7 +260,7 @@ pub async fn update_app(
 
     let name = body.name.map(|s| trim_cap(&s, 64));
     if name.as_deref() == Some("") {
-        return Err(AppError::BadRequest("name must not be empty"));
+        return Err(AppError::bad_request("name must not be empty"));
     }
 
     let mut tx = state.db.begin().await?;
@@ -135,10 +289,11 @@ pub async fn update_app(
             .await?;
 
         if global_ids.is_empty() && local_count == 0 {
-            return Err(AppError::BadRequest("app must have at least 1 kind"));
+            return Err(AppError::bad_request("app must have at least 1 kind"));
         }
 
-        // Prevent detaching a global kind that is still assigned to tickets on this app.
+        db::check_no_kind_collision(&mut *tx, id, &global_ids).await?;
+
         let in_use: Option<(i64,)> = if global_ids.is_empty() {
             sqlx::query_as(
                 "SELECT t.kind_id
@@ -167,7 +322,7 @@ pub async fn update_app(
             qb.build_query_as().fetch_optional(&mut *tx).await?
         };
         if in_use.is_some() {
-            return Err(AppError::Conflict(
+            return Err(AppError::conflict(
                 "cannot remove kind that is assigned to existing tickets",
             ));
         }
@@ -184,6 +339,10 @@ pub async fn update_app(
                 .execute(&mut *tx)
                 .await?;
         }
+    }
+
+    if let Some(status_inputs) = &body.statuses {
+        replace_app_statuses(&mut tx, id, status_inputs).await?;
     }
 
     tx.commit().await?;
@@ -216,22 +375,7 @@ pub async fn delete_app(
             .fetch_optional(&mut *tx)
             .await?;
     if has_ticket.is_some() {
-        return Err(AppError::Conflict("cannot delete app while tickets exist"));
-    }
-
-    sqlx::query("DELETE FROM apps WHERE id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-
-    tx.commit().await?;
-
-    let has_ticket: Option<(i64,)> = sqlx::query_as("SELECT id FROM tickets WHERE app_id = ? LIMIT 1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if has_ticket.is_some() {
-        return Err(AppError::Conflict("cannot delete app while tickets exist"));
+        return Err(AppError::conflict("cannot delete app while tickets exist"));
     }
 
     sqlx::query("DELETE FROM apps WHERE id = ?")

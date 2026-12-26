@@ -1,5 +1,4 @@
 import { Button } from "@/components/ui/button";
-import { kindLabel } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import type { KindRecord } from "@/types";
 
@@ -66,18 +65,21 @@ export function GlobalKindsPicker({
               <label
                 key={kind.id}
                 className={cn(
-                  "flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2 text-sm transition-colors",
+                  "flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm transition-colors",
                   checked
                     ? "border-signal-500/70 bg-signal-500/10 text-ink-100"
                     : "border-ink-700 bg-ink-950/60 text-ink-300 hover:border-ink-600",
                 )}
               >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggle(kind.id)}
-                />
-                <span>{kindLabel(kind.name)}</span>
+                <span className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggle(kind.id)}
+                  />
+                  <span>{kind.name}</span>
+                </span>
+                <span className="font-mono text-[10px] text-ink-400">{kind.key}</span>
               </label>
             );
           })}

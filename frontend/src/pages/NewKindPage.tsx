@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { AppRecord } from "@/types";
+import { slugifyKey, type AppRecord } from "@/types";
 
 export function NewKindPage({
   apps,
@@ -36,12 +36,14 @@ export function NewKindPage({
     preselectedAppId ?? (apps[0] ? String(apps[0].id) : ""),
   );
   const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const [keyTouched, setKeyTouched] = useState(false);
 
   const selectedApp = apps.find((a) => String(a.id) === appId) ?? apps[0];
   const canNext =
     step === 0
       ? scope === "global" || Boolean(selectedApp)
-      : name.trim().length > 0;
+      : name.trim().length > 0 && key.trim().length > 0;
 
   const backTo =
     scope === "app" && selectedApp ? `/kinds?app_id=${selectedApp.id}` : "/kinds";
@@ -49,10 +51,11 @@ export function NewKindPage({
   const submit = async () => {
     setSubmitting(true);
     try {
+      const payload = { name: name.trim(), key: key.trim() };
       if (scope === "app" && selectedApp) {
-        await api.createAppKind(selectedApp.id, name.trim());
+        await api.createAppKind(selectedApp.id, payload);
       } else {
-        await api.createGlobalKind(name.trim());
+        await api.createGlobalKind(payload);
       }
       onCreated();
       toast.success("Kind created.");
@@ -95,7 +98,7 @@ export function NewKindPage({
             >
               <p className="text-sm font-medium text-ink-100">Global default</p>
               <p className="mt-1 text-xs text-ink-400">
-                Available to every app that inherits global kinds.
+                Reusable across any app that selects it.
               </p>
             </button>
             <button
@@ -111,7 +114,7 @@ export function NewKindPage({
             >
               <p className="text-sm font-medium text-ink-100">App-specific</p>
               <p className="mt-1 text-xs text-ink-400">
-                Scoped to one app. Overrides a global kind with the same name.
+                Scoped strictly to one app.
               </p>
             </button>
           </div>
@@ -149,24 +152,36 @@ export function NewKindPage({
       )}
 
       {step === 1 && (
-        <div className="space-y-1.5">
-          <Label htmlFor="wizard-kind-name">Kind name</Label>
-          <Input
-            id="wizard-kind-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. billing"
-            autoFocus
-            required
-          />
-          {name.trim() && (
-            <div className="pt-2">
-              <span className="mr-2 text-xs text-ink-400">Preview:</span>
-              <Badge variant={scope === "app" ? "default" : "outline"}>
-                {name.trim()}
-              </Badge>
-            </div>
-          )}
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="wizard-kind-name">Name</Label>
+            <Input
+              id="wizard-kind-name"
+              value={name}
+              onChange={(e) => {
+                const v = e.target.value;
+                setName(v);
+                if (!keyTouched) setKey(slugifyKey(v));
+              }}
+              placeholder="e.g. Billing Issue"
+              autoFocus
+              required
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="wizard-kind-key">Key</Label>
+            <Input
+              id="wizard-kind-key"
+              value={key}
+              onChange={(e) => {
+                setKeyTouched(true);
+                setKey(e.target.value);
+              }}
+              placeholder="e.g. billing_issue"
+              className="font-mono"
+              required
+            />
+          </div>
         </div>
       )}
 
@@ -184,9 +199,13 @@ export function NewKindPage({
               <dd className="font-medium text-ink-100">{selectedApp.name}</dd>
             </div>
           )}
-          <div className="flex items-center justify-between">
-            <dt className="text-ink-400">Kind name</dt>
+          <div className="flex items-center justify-between border-b border-ink-800 pb-2">
+            <dt className="text-ink-400">Name</dt>
             <dd className="font-medium text-ink-100">{name.trim()}</dd>
+          </div>
+          <div className="flex items-center justify-between">
+            <dt className="text-ink-400">Key</dt>
+            <dd className="font-mono text-xs text-ink-200">{key.trim()}</dd>
           </div>
         </dl>
       )}

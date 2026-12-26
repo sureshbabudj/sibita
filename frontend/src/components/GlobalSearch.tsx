@@ -12,7 +12,6 @@ import {
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { kindLabel } from "@/lib/constants";
 import type { Theme } from "@/hooks/useTheme";
 import type { AppRecord, KindRecord, Ticket } from "@/types";
 
@@ -62,10 +61,12 @@ export function GlobalSearch({
             String(t.id),
             t.app_name,
             t.kind_name,
+            t.kind_key,
+            t.status_name,
+            t.status_key,
             t.name,
             t.email,
             t.message,
-            t.status,
             t.priority,
           ].some((v) => v.toLowerCase().includes(q)),
         );
@@ -81,17 +82,18 @@ export function GlobalSearch({
   );
 
   const matchedKinds = useMemo(() => {
-    const all: { id: number; name: string; scopeLabel: string; appId: number | null }[] =
+    const all: { id: number; name: string; key: string; scopeLabel: string; appId: number | null }[] =
       globalKinds.map((k) => ({
         id: k.id,
         name: k.name,
+        key: k.key,
         scopeLabel: "global",
         appId: null,
       }));
     for (const app of apps) {
       for (const k of app.kinds) {
         if (k.scope === "app") {
-          all.push({ id: k.id, name: k.name, scopeLabel: app.name, appId: app.id });
+          all.push({ id: k.id, name: k.name, key: k.key, scopeLabel: app.name, appId: app.id });
         }
       }
     }
@@ -101,6 +103,7 @@ export function GlobalSearch({
           .filter(
             (k) =>
               k.name.toLowerCase().includes(q) ||
+              k.key.toLowerCase().includes(q) ||
               k.scopeLabel.toLowerCase().includes(q),
           )
           .slice(0, 5);
@@ -195,7 +198,7 @@ export function GlobalSearch({
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-ink-850"
                 >
                   <TagIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
-                  <span className="flex-1 text-ink-100">{kindLabel(k.name)}</span>
+                  <span className="flex-1 text-ink-100">{k.name}</span>
                   <Badge variant={k.appId ? "default" : "outline"} className="text-[10px]">
                     {k.scopeLabel}
                   </Badge>

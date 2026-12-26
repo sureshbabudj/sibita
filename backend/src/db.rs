@@ -1,12 +1,16 @@
 use crate::{
     error::AppError,
-    models::{App, AppRow, Kind, KindRow},
+    models::{App, AppRow, AppStatus, AppStatusInput, AppStatusRow, Kind, KindRow, StatusRow},
 };
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
     SqlitePool,
 };
-use std::{collections::HashSet, str::FromStr, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    str::FromStr,
+    time::Duration,
+};
 
 pub async fn init_db(db_url: &str) -> SqlitePool {
     // Applied per connection so every pool worker gets WAL, FKs, cache cap, and busy_timeout.
@@ -51,66 +55,66 @@ pub async fn fetch_app_row(pool: &SqlitePool, app_id: i64) -> Result<Option<AppR
         .await
 }
 
-fn resolve_kinds_for_app(
-    app_id: i64,
-    all_kinds: &[KindRow],
-    selected_global_ids: &HashSet<i64>,
-) -> Vec<Kind> {
-    let mut app_kinds = Vec::new();
-    let mut overridden = HashSet::new();
-    for k in all_kinds.iter().filter(|k| k.app_id == Some(app_id)) {
-        overridden.insert(k.name.to_lowercase());
-        app_kinds.push(Kind::from(k.clone()));
-    }
-
-    let mut kinds = Vec::new();
-    for k in all_kinds
-        .iter()
-        .filter(|k| k.app_id.is_none() && selected_global_ids.contains(&k.id))
-    {
-        if !overridden.contains(&k.name.to_lowercase()) {
-            kinds.push(Kind::from(k.clone()));
-        }
-    }
-    kinds.extend(app_kinds);
-    kinds.sort_by_key(|k| k.id);
-    kinds
-}
-
 pub async fn list_kinds_for_app(
     pool: &SqlitePool,
     app_id: i64,
     effective: bool,
 ) -> Result<Vec<Kind>, sqlx::Error> {
-    if !effective {
-        let rows = sqlx::query_as::<_, KindRow>(
-            "SELECT id, app_id, name, created_at FROM kinds WHERE app_id = ? ORDER BY id ASC",
+    let rows = if !effective {
+        sqlx::query_as::<_, KindRow>(
+            "SELECT id, app_id, name, key, created_at FROM kinds WHERE app_id = ? ORDER BY id ASC",
         )
         .bind(app_id)
         .fetch_all(pool)
-        .await?;
-        return Ok(rows.into_iter().map(Kind::from).collect());
-    }
+        .await?
+    } else {
+        sqlx::query_as::<_, KindRow>(
+            "SELECT id, app_id, name, key, created_at
+             FROM kinds
+             WHERE app_id = ?
+                OR (app_id IS NULL AND id IN (SELECT kind_id FROM app_global_kinds WHERE app_id = ?))
+             ORDER BY id ASC",
+        )
+        .bind(app_id)
+        .bind(app_id)
+        .fetch_all(pool)
+        .await?
+    };
 
-    let all_kinds = sqlx::query_as::<_, KindRow>(
-        "SELECT id, app_id, name, created_at
-         FROM kinds
-         WHERE app_id = ?
-            OR (app_id IS NULL AND id IN (SELECT kind_id FROM app_global_kinds WHERE app_id = ?))
-         ORDER BY id ASC",
-    )
-    .bind(app_id)
-    .bind(app_id)
-    .fetch_all(pool)
-    .await?;
+    Ok(rows.into_iter().map(Kind::from).collect())
+}
 
-    let selected: HashSet<i64> = all_kinds
-        .iter()
-        .filter(|k| k.app_id.is_none())
-        .map(|k| k.id)
-        .collect();
+pub async fn list_statuses_for_app(
+    pool: &SqlitePool,
+    app_id: i64,
+    effective: bool,
+) -> Result<Vec<AppStatus>, sqlx::Error> {
+    let rows = if !effective {
+        sqlx::query_as::<_, AppStatusRow>(
+            "SELECT s.id, s.app_id, s.name, s.key, a.weight
+             FROM app_statuses a
+             JOIN statuses s ON s.id = a.status_id
+             WHERE a.app_id = ? AND s.app_id = ?
+             ORDER BY a.weight ASC, s.id ASC",
+        )
+        .bind(app_id)
+        .bind(app_id)
+        .fetch_all(pool)
+        .await?
+    } else {
+        sqlx::query_as::<_, AppStatusRow>(
+            "SELECT s.id, s.app_id, s.name, s.key, a.weight
+             FROM app_statuses a
+             JOIN statuses s ON s.id = a.status_id
+             WHERE a.app_id = ?
+             ORDER BY a.weight ASC, s.id ASC",
+        )
+        .bind(app_id)
+        .fetch_all(pool)
+        .await?
+    };
 
-    Ok(resolve_kinds_for_app(app_id, &all_kinds, &selected))
+    Ok(rows.into_iter().map(AppStatus::from).collect())
 }
 
 pub async fn fetch_app_with_kinds(pool: &SqlitePool, app_id: i64) -> Result<Option<App>, AppError> {
@@ -126,12 +130,14 @@ pub async fn fetch_app_with_kinds(pool: &SqlitePool, app_id: i64) -> Result<Opti
     .await?;
     let global_kind_ids: Vec<i64> = selected_rows.into_iter().map(|(id,)| id).collect();
     let kinds = list_kinds_for_app(pool, app_id, true).await?;
+    let statuses = list_statuses_for_app(pool, app_id, true).await?;
 
     Ok(Some(App {
         id: app.id,
         name: app.name,
         global_kind_ids,
         kinds,
+        statuses,
         created_at: app.created_at,
     }))
 }
@@ -144,7 +150,7 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
     .await?;
 
     let all_kinds = sqlx::query_as::<_, KindRow>(
-        "SELECT id, app_id, name, created_at FROM kinds ORDER BY id ASC",
+        "SELECT id, app_id, name, key, created_at FROM kinds ORDER BY id ASC",
     )
     .fetch_all(pool)
     .await?;
@@ -153,6 +159,15 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
         sqlx::query_as("SELECT app_id, kind_id FROM app_global_kinds ORDER BY kind_id ASC")
             .fetch_all(pool)
             .await?;
+
+    let status_rows: Vec<(i64, i64, Option<i64>, String, String, i64)> = sqlx::query_as(
+        "SELECT a.app_id, s.id, s.app_id, s.name, s.key, a.weight
+         FROM app_statuses a
+         JOIN statuses s ON s.id = a.status_id
+         ORDER BY a.weight ASC, s.id ASC",
+    )
+    .fetch_all(pool)
+    .await?;
 
     let mut out = Vec::with_capacity(apps.len());
     for app in apps {
@@ -164,12 +179,35 @@ pub async fn list_apps_with_kinds(pool: &SqlitePool) -> Result<Vec<App>, AppErro
                 selected.insert(*k_id);
             }
         }
-        let kinds = resolve_kinds_for_app(app.id, &all_kinds, &selected);
+        let kinds = all_kinds
+            .iter()
+            .filter(|k| {
+                k.app_id == Some(app.id) || (k.app_id.is_none() && selected.contains(&k.id))
+            })
+            .cloned()
+            .map(Kind::from)
+            .collect();
+
+        let statuses = status_rows
+            .iter()
+            .filter(|(a_id, _, _, _, _, _)| *a_id == app.id)
+            .map(|(_, id, owner_id, name, key, weight)| {
+                AppStatus::from(AppStatusRow {
+                    id: *id,
+                    app_id: *owner_id,
+                    name: name.clone(),
+                    key: key.clone(),
+                    weight: *weight,
+                })
+            })
+            .collect();
+
         out.push(App {
             id: app.id,
             name: app.name,
             global_kind_ids,
             kinds,
+            statuses,
             created_at: app.created_at,
         });
     }
@@ -185,14 +223,15 @@ pub async fn resolve_app_and_kind(
 ) -> Result<(String, String), AppError> {
     let app = fetch_app_row(pool, app_id)
         .await?
-        .ok_or(AppError::BadRequest("unknown app"))?;
+        .ok_or_else(|| AppError::bad_request("unknown app"))?;
 
-    let kind =
-        sqlx::query_as::<_, KindRow>("SELECT id, app_id, name, created_at FROM kinds WHERE id = ?")
-            .bind(kind_id)
-            .fetch_optional(pool)
-            .await?
-            .ok_or(AppError::BadRequest("invalid kind for app"))?;
+    let kind = sqlx::query_as::<_, KindRow>(
+        "SELECT id, app_id, name, key, created_at FROM kinds WHERE id = ?",
+    )
+    .bind(kind_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(|| AppError::bad_request("invalid kind for app"))?;
 
     let allowed = match kind.app_id {
         Some(owner) => owner == app.id,
@@ -207,13 +246,54 @@ pub async fn resolve_app_and_kind(
         }
     };
     if !allowed {
-        return Err(AppError::BadRequest("invalid kind for app"));
+        return Err(AppError::bad_request("invalid kind for app"));
     }
 
     Ok((app.name, kind.name))
 }
 
-/// Verifies every ID in `ids` exists as a global kind (`app_id IS NULL`) and returns deduplicated IDs.
+/// Verifies `status_id` is enabled for `app_id`, returning its name.
+pub async fn resolve_app_status(
+    pool: &SqlitePool,
+    app_id: i64,
+    status_id: i64,
+) -> Result<String, AppError> {
+    let row: Option<(String,)> = sqlx::query_as(
+        "SELECT s.name
+         FROM app_statuses a
+         JOIN statuses s ON s.id = a.status_id
+         WHERE a.app_id = ? AND a.status_id = ?",
+    )
+    .bind(app_id)
+    .bind(status_id)
+    .fetch_optional(pool)
+    .await?;
+
+    row.map(|(name,)| name)
+        .ok_or_else(|| AppError::bad_request("status is not enabled for this app"))
+}
+
+/// Returns the app's default (lowest-weight) enabled status `(id, name)`.
+pub async fn default_status_for_app(
+    pool: &SqlitePool,
+    app_id: i64,
+) -> Result<(i64, String), AppError> {
+    let row: Option<(i64, String)> = sqlx::query_as(
+        "SELECT s.id, s.name
+         FROM app_statuses a
+         JOIN statuses s ON s.id = a.status_id
+         WHERE a.app_id = ?
+         ORDER BY a.weight ASC, s.id ASC
+         LIMIT 1",
+    )
+    .bind(app_id)
+    .fetch_optional(pool)
+    .await?;
+
+    row.ok_or_else(|| AppError::bad_request("app has no enabled statuses"))
+}
+
+/// Validates every ID in `ids` exists as a global kind (`app_id IS NULL`) and returns deduplicated IDs.
 pub async fn validate_global_kind_ids<'e, E>(executor: E, ids: &[i64]) -> Result<Vec<i64>, AppError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
@@ -234,10 +314,136 @@ where
 
     let (count,): (i64,) = qb.build_query_as().fetch_one(executor).await?;
     if count as usize != unique.len() {
-        return Err(AppError::BadRequest("invalid global kind id"));
+        return Err(AppError::bad_request("invalid global kind id"));
     }
 
     Ok(unique)
+}
+
+/// Ensures no local kind on `app_id` collides by name or key with any selected global kind.
+pub async fn check_no_kind_collision<'e, E>(
+    executor: E,
+    app_id: i64,
+    global_ids: &[i64],
+) -> Result<(), AppError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    if global_ids.is_empty() {
+        return Ok(());
+    }
+    let mut qb = sqlx::QueryBuilder::new(
+        "SELECT g.name
+         FROM kinds g
+         JOIN kinds l ON l.app_id = ",
+    );
+    qb.push_bind(app_id);
+    qb.push(" AND (l.name = g.name OR l.key = g.key) WHERE g.app_id IS NULL AND g.id IN (");
+    let mut sep = qb.separated(", ");
+    for id in global_ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") LIMIT 1");
+    let hit: Option<(String,)> = qb.build_query_as().fetch_optional(executor).await?;
+    if let Some((name,)) = hit {
+        return Err(AppError::conflict(format!(
+            "kind '{name}' conflicts with an existing local kind name or key on this app"
+        )));
+    }
+    Ok(())
+}
+
+fn format_names(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [only] => only.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Validates enabled statuses for an app: >= 1, unique IDs, all exist and belong to global or `app_id`,
+/// unique `name`/`key` across the app's enabled set, and unique `weight`.
+pub async fn validate_app_statuses<'e, E>(
+    executor: E,
+    app_id: Option<i64>,
+    inputs: &[AppStatusInput],
+) -> Result<Vec<AppStatusInput>, AppError>
+where
+    E: sqlx::Executor<'e, Database = sqlx::Sqlite>,
+{
+    if inputs.is_empty() {
+        return Err(AppError::bad_request(
+            "select at least 1 status for the app",
+        ));
+    }
+
+    let mut seen_ids = HashSet::new();
+    for item in inputs {
+        if !seen_ids.insert(item.status_id) {
+            return Err(AppError::bad_request("duplicate status id"));
+        }
+    }
+
+    let mut qb = sqlx::QueryBuilder::new(
+        "SELECT id, app_id, name, key, default_weight FROM statuses WHERE id IN (",
+    );
+    let mut sep = qb.separated(", ");
+    for item in inputs {
+        sep.push_bind(item.status_id);
+    }
+    sep.push_unseparated(")");
+    let rows: Vec<StatusRow> = qb.build_query_as().fetch_all(executor).await?;
+
+    if rows.len() != inputs.len() {
+        return Err(AppError::bad_request("invalid status id"));
+    }
+
+    let mut seen_names = HashSet::new();
+    let mut seen_keys = HashSet::new();
+    let mut names_by_id = HashMap::new();
+
+    for row in rows {
+        let allowed = match (row.app_id, app_id) {
+            (None, _) => true,
+            (Some(owner), Some(target)) => owner == target,
+            (Some(_), None) => false,
+        };
+        if !allowed {
+            return Err(AppError::bad_request("status does not belong to this app"));
+        }
+        if !seen_names.insert(row.name.to_lowercase()) {
+            return Err(AppError::conflict(format!(
+                "duplicate status name '{}'",
+                row.name
+            )));
+        }
+        if !seen_keys.insert(row.key.to_lowercase()) {
+            return Err(AppError::conflict(format!(
+                "duplicate status key '{}'",
+                row.key
+            )));
+        }
+        names_by_id.insert(row.id, row.name);
+    }
+
+    let mut by_weight: HashMap<i64, Vec<String>> = HashMap::new();
+    for item in inputs {
+        if let Some(name) = names_by_id.get(&item.status_id) {
+            by_weight.entry(item.weight).or_default().push(name.clone());
+        }
+    }
+
+    for (weight, names) in by_weight {
+        if names.len() > 1 {
+            return Err(AppError::conflict(format!(
+                "{} have the same weight ({weight}). Assign different weights to control their order.",
+                format_names(&names)
+            )));
+        }
+    }
+
+    Ok(inputs.to_vec())
 }
 
 /// Total distinct kind rows linked to an app (selected globals + app-scoped).

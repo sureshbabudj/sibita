@@ -14,7 +14,6 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ApiError, api } from "@/lib/api";
-import { kindLabel } from "@/lib/constants";
 import type { AppRecord } from "@/types";
 
 export function NewTicketPage({
@@ -139,7 +138,7 @@ export function NewTicketPage({
                   <SelectContent>
                     {kinds.map((k) => (
                       <SelectItem key={k.id} value={String(k.id)}>
-                        {kindLabel(k.name)}
+                        {k.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -210,7 +209,7 @@ export function NewTicketPage({
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">
             <dt className="text-ink-400">Kind</dt>
             <dd className="flex items-center gap-2">
-              <Badge>{kindLabel(activeKind.name)}</Badge>
+              <Badge>{activeKind.name}</Badge>
               <Badge variant="outline" className="text-[10px]">
                 {activeKind.scope}
               </Badge>

@@ -15,12 +15,16 @@ use axum::{
 use axum_embed::{FallbackBehavior, ServeEmbed};
 use notifier::Notifier;
 use routes::{
-    apps::{create_app, delete_app, get_app, list_apps, update_app},
+    apps::{create_app, delete_app, get_app, list_apps, update_app, update_app_statuses},
     health::health,
     ingest::ingest_ticket,
     kinds::{
         create_app_kind, create_global_kind, delete_app_kind, delete_global_kind, list_app_kinds,
         list_global_kinds, update_app_kind, update_global_kind,
+    },
+    statuses::{
+        create_app_status, create_global_status, delete_app_status, delete_global_status,
+        list_app_statuses, list_global_statuses, update_app_status, update_global_status,
     },
     tickets::{delete_ticket, list_tickets, update_ticket},
 };
@@ -82,6 +86,16 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             get(get_app).patch(update_app).delete(delete_app),
         )
         .route(
+            "/api/apps/{id}/statuses",
+            get(list_app_statuses)
+                .post(create_app_status)
+                .put(update_app_statuses),
+        )
+        .route(
+            "/api/apps/{app_id}/statuses/{status_id}",
+            patch(update_app_status).delete(delete_app_status),
+        )
+        .route(
             "/api/apps/{app_id}/kinds",
             get(list_app_kinds).post(create_app_kind),
         )
@@ -96,6 +110,14 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route(
             "/api/kinds/{id}",
             patch(update_global_kind).delete(delete_global_kind),
+        )
+        .route(
+            "/api/statuses",
+            get(list_global_statuses).post(create_global_status),
+        )
+        .route(
+            "/api/statuses/{id}",
+            patch(update_global_status).delete(delete_global_status),
         )
         .route("/api/tickets", get(list_tickets))
         .route(

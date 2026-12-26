@@ -11,17 +11,27 @@ pub enum AppError {
     #[error("unauthorized")]
     Unauthorized,
     #[error("{0}")]
-    BadRequest(&'static str),
+    BadRequest(String),
     #[error("not found")]
     NotFound,
     #[error("{0}")]
-    Conflict(&'static str),
+    Conflict(String),
     #[error("duplicate submission")]
     TooManyRequests,
     #[error("service unavailable")]
     ServiceUnavailable,
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
+}
+
+impl AppError {
+    pub fn bad_request(msg: impl Into<String>) -> Self {
+        Self::BadRequest(msg.into())
+    }
+
+    pub fn conflict(msg: impl Into<String>) -> Self {
+        Self::Conflict(msg.into())
+    }
 }
 
 impl IntoResponse for AppError {
@@ -44,11 +54,11 @@ impl IntoResponse for AppError {
                             )
                                 .into_response();
                         }
-                        // SQLite FOREIGN KEY constraint violation (e.g. deleting referenced app/kind)
+                        // SQLite FOREIGN KEY constraint violation
                         "787" | "1811" => {
                             return (
                                 StatusCode::CONFLICT,
-                                Json(json!({ "error": "still referenced by existing tickets" })),
+                                Json(json!({ "error": "still referenced by existing records" })),
                             )
                                 .into_response();
                         }

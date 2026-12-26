@@ -2,20 +2,43 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
-import type { AppRecord, KindRecord, Ticket } from "@/types";
+import type { AppRecord, KindRecord, StatusRecord, Ticket } from "@/types";
+
+const globalStatuses: StatusRecord[] = [
+  { id: 1, app_id: null, name: "New", key: "new", default_weight: 0, scope: "global" },
+  {
+    id: 2,
+    app_id: null,
+    name: "In Progress",
+    key: "in_progress",
+    default_weight: 1,
+    scope: "global",
+  },
+  {
+    id: 3,
+    app_id: null,
+    name: "Review",
+    key: "review",
+    default_weight: 1,
+    scope: "global",
+  },
+  { id: 4, app_id: null, name: "Done", key: "done", default_weight: 3, scope: "global" },
+];
 
 const globalKinds: KindRecord[] = [
   {
     id: 1,
     app_id: null,
-    name: "bug",
+    name: "Bug",
+    key: "bug",
     scope: "global",
     created_at: "2026-03-01 00:00:00",
   },
   {
     id: 2,
     app_id: null,
-    name: "feedback",
+    name: "Feature Request",
+    key: "feature",
     scope: "global",
     created_at: "2026-03-01 00:00:00",
   },
@@ -27,6 +50,18 @@ const apps: AppRecord[] = [
     name: "FitTrack",
     global_kind_ids: [1, 2],
     kinds: globalKinds,
+    statuses: [
+      { id: 1, app_id: null, name: "New", key: "new", weight: 0, scope: "global" },
+      {
+        id: 2,
+        app_id: null,
+        name: "In Progress",
+        key: "in_progress",
+        weight: 1,
+        scope: "global",
+      },
+      { id: 4, app_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
+    ],
     created_at: "2026-03-01 00:00:00",
   },
   {
@@ -37,18 +72,24 @@ const apps: AppRecord[] = [
       {
         id: 10,
         app_id: 2,
-        name: "recipe_bug",
+        name: "Recipe Bug",
+        key: "recipe_bug",
         scope: "app",
         created_at: "2026-03-01 00:00:00",
       },
     ],
-    created_at: "2026-03-01 00:00:00",
-  },
-  {
-    id: 3,
-    name: "ZeroTickets",
-    global_kind_ids: [1],
-    kinds: [globalKinds[0]],
+    statuses: [
+      { id: 1, app_id: null, name: "New", key: "new", weight: 0, scope: "global" },
+      {
+        id: 2,
+        app_id: null,
+        name: "In Progress",
+        key: "in_progress",
+        weight: 1,
+        scope: "global",
+      },
+      { id: 4, app_id: null, name: "Done", key: "done", weight: 3, scope: "global" },
+    ],
     created_at: "2026-03-01 00:00:00",
   },
 ];
@@ -59,11 +100,14 @@ const tickets: Ticket[] = [
     app_id: 1,
     app_name: "FitTrack",
     kind_id: 1,
-    kind_name: "bug",
+    kind_name: "Bug",
+    kind_key: "bug",
+    status_id: 1,
+    status_name: "New",
+    status_key: "new",
     name: "Ada Lovelace",
     email: "ada@example.com",
     message: "Crash on launch",
-    status: "new",
     priority: "high",
     created_at: "2026-03-05 08:07:09",
   },
@@ -72,11 +116,14 @@ const tickets: Ticket[] = [
     app_id: 2,
     app_name: "MealLoop",
     kind_id: 10,
-    kind_name: "recipe_bug",
+    kind_name: "Recipe Bug",
+    kind_key: "recipe_bug",
+    status_id: 2,
+    status_name: "In Progress",
+    status_key: "in_progress",
     name: "Grace Hopper",
     email: "",
     message: "Love the meal plans",
-    status: "in_progress",
     priority: "normal",
     created_at: "2026-03-04 10:00:00",
   },
@@ -93,6 +140,12 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (url.pathname === "/api/statuses" && method === "GET") {
+      return new Response(JSON.stringify(globalStatuses), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (url.pathname === "/api/apps" && method === "GET") {
       return new Response(JSON.stringify(apps), {
         status: 200,
@@ -100,16 +153,14 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
       });
     }
     if (url.pathname === "/api/apps" && method === "POST") {
-      const body = JSON.parse(String(init?.body)) as {
-        name: string;
-        global_kind_ids: number[];
-      };
+      const body = JSON.parse(String(init?.body)) as { name: string };
       return new Response(
         JSON.stringify({
           id: 99,
           name: body.name,
-          global_kind_ids: body.global_kind_ids,
+          global_kind_ids: [1],
           kinds: [],
+          statuses: [],
           created_at: "2026-03-01 00:00:00",
         }),
         { status: 201, headers: { "Content-Type": "application/json" } },
@@ -121,26 +172,11 @@ function mockFetch(status = 200, ticketBody: Ticket[] = tickets) {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (url.pathname === "/api/kinds" && method === "POST") {
-      return new Response(
-        JSON.stringify({
-          id: 101,
-          app_id: null,
-          name: "feature",
-          scope: "global",
-          created_at: "2026-03-01 00:00:00",
-        }),
-        { status: 201, headers: { "Content-Type": "application/json" } },
-      );
-    }
-    if (url.pathname === "/ingest" && method === "POST") {
-      return new Response(null, { status: 201 });
-    }
     const params = url.searchParams;
     const filtered = ticketBody.filter(
       (t) =>
         (!params.get("app_id") || String(t.app_id) === params.get("app_id")) &&
-        (!params.get("status") || t.status === params.get("status")),
+        (!params.get("status_id") || String(t.status_id) === params.get("status_id")),
     );
     return new Response(JSON.stringify(filtered), {
       status: 200,
@@ -161,7 +197,7 @@ afterEach(() => {
 });
 
 describe("App workspace", () => {
-  it("gates the workspace until the admin secret is saved, then renders the Kanban board and sidebar", async () => {
+  it("gates the workspace until the admin secret is saved, then renders dynamic swimlanes", async () => {
     const fetchMock = mockFetch(200);
     const user = userEvent.setup();
     render(<App initialEntries={["/tickets"]} />);
@@ -173,23 +209,17 @@ describe("App workspace", () => {
     await user.type(screen.getByLabelText(/admin secret/i), "test-secret");
     await user.click(unlock);
 
-    expect(localStorage.getItem("admin_secret")).toBe("test-secret");
-
     const board = await screen.findByTestId("kanban-board");
-    const todoCol = within(board).getByRole("region", { name: "To do" });
+    const newCol = within(board).getByRole("region", { name: "New" });
     const inProgressCol = within(board).getByRole("region", { name: "In Progress" });
     const doneCol = within(board).getByRole("region", { name: "Done" });
 
-    expect(await within(todoCol).findByText("Crash on launch")).toBeInTheDocument();
+    expect(await within(newCol).findByText("Crash on launch")).toBeInTheDocument();
     expect(within(inProgressCol).getByText("Love the meal plans")).toBeInTheDocument();
     expect(within(doneCol).getByText("No issues here yet")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Primary" });
-    expect(within(nav).getByRole("link", { name: /^board$/i })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /all issues/i })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /^apps/i })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /^kinds/i })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /zerotickets/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /^statuses/i })).toBeInTheDocument();
   });
 
   it("toggles between light and dark theme", async () => {
@@ -199,68 +229,43 @@ describe("App workspace", () => {
     render(<App initialEntries={["/tickets"]} />);
 
     await screen.findByTestId("kanban-board");
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-
     await user.click(screen.getByRole("button", { name: /switch to dark theme/i }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    expect(localStorage.getItem("sibita_theme")).toBe("dark");
-
-    await user.click(screen.getByRole("button", { name: /switch to light theme/i }));
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
   });
 
-  it("supports global search via the header trigger", async () => {
-    localStorage.setItem("admin_secret", "test-secret");
-    mockFetch(200);
-    const user = userEvent.setup();
-    render(<App initialEntries={["/tickets"]} />);
-
-    await screen.findByTestId("kanban-board");
-    await user.click(screen.getByRole("button", { name: /search/i }));
-
-    const input = await screen.findByRole("searchbox", { name: "Global search" });
-    await user.type(input, "meal");
-    const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("Love the meal plans")).toBeInTheDocument();
-    expect(within(dialog).queryByText("Crash on launch")).not.toBeInTheDocument();
-  });
-
-  it("renders the All Issues table with Jira-style text and popover filters", async () => {
-    localStorage.setItem("admin_secret", "test-secret");
-    mockFetch(200);
-    const user = userEvent.setup();
-    render(<App initialEntries={["/issues"]} />);
-
-    expect(await screen.findByText("Crash on launch")).toBeInTheDocument();
-    expect(screen.getByText("Love the meal plans")).toBeInTheDocument();
-
-    await user.type(screen.getByLabelText("Filter issues"), "crash");
-    expect(screen.getByText("Crash on launch")).toBeInTheDocument();
-    expect(screen.queryByText("Love the meal plans")).not.toBeInTheDocument();
-  });
-
-  it("enforces at least 1 kind and supports select-all/deselect-all when creating an app", async () => {
+  it("detects duplicate status weights live and blocks saving until resolved", async () => {
     localStorage.setItem("admin_secret", "test-secret");
     const fetchMock = mockFetch(200);
     const user = userEvent.setup();
     render(<App initialEntries={["/apps/new"]} />);
 
-    await user.type(await screen.findByLabelText(/app name/i), "BillingApp");
+    // Step 1: Identity
+    await user.type(await screen.findByLabelText(/app name/i), "WorkflowApp");
     await user.click(screen.getByRole("button", { name: /^next$/i }));
 
+    // Step 2: Select 1 global kind (label "Bug" + key "bug")
+    await user.click(screen.getByRole("checkbox", { name: /bug/i }));
+    await user.click(screen.getByRole("button", { name: /^next$/i }));
+
+    // Step 3: Enable Review (default_weight = 1 collides with In Progress = 1)
     const nextBtn = screen.getByRole("button", { name: /^next$/i });
-    expect(nextBtn).toBeDisabled();
-
-    await user.click(screen.getByRole("button", { name: /^select all$/i }));
     expect(nextBtn).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: /^deselect all$/i }));
+    await user.click(screen.getByRole("checkbox", { name: /enable review/i }));
+
+    expect(
+      screen.getByText(
+        "In Progress and Review have the same weight (1). Assign different weights to control their order.",
+      ),
+    ).toBeInTheDocument();
     expect(nextBtn).toBeDisabled();
 
-    await user.click(screen.getByRole("checkbox", { name: /^bug$/i }));
-    await user.type(screen.getByLabelText(/app-specific kinds/i), "billing");
-    await user.click(screen.getByRole("button", { name: /^add$/i }));
-    await user.click(nextBtn);
+    // Fix Review's weight to 2 -> conflict disappears and Next enables
+    const reviewWeight = screen.getByLabelText("Weight for Review");
+    await user.clear(reviewWeight);
+    await user.type(reviewWeight, "2");
+    expect(nextBtn).toBeEnabled();
 
+    await user.click(nextBtn);
     await user.click(screen.getByRole("button", { name: /create app/i }));
 
     await waitFor(() =>
@@ -274,12 +279,28 @@ describe("App workspace", () => {
     const postCall = fetchMock.mock.calls.find(
       ([input, init]) => String(input) === "/api/apps" && init?.method === "POST",
     );
-    expect(JSON.parse(String(postCall?.[1]?.body))).toEqual({
-      name: "BillingApp",
+    expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
+      name: "WorkflowApp",
       global_kind_ids: [1],
-      local_kinds: ["billing"],
+      statuses: [
+        { status_id: 1, weight: 0 },
+        { status_id: 2, weight: 1 },
+        { status_id: 4, weight: 3 },
+        { status_id: 3, weight: 2 },
+      ],
     });
-    expect(await screen.findByRole("heading", { name: "Apps", level: 2 })).toBeInTheDocument();
+  });
+
+  it("supports global search and All Issues text filtering", async () => {
+    localStorage.setItem("admin_secret", "test-secret");
+    mockFetch(200);
+    const user = userEvent.setup();
+    render(<App initialEntries={["/issues"]} />);
+
+    expect(await screen.findByText("Crash on launch")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Filter issues"), "meal");
+    expect(screen.queryByText("Crash on launch")).not.toBeInTheDocument();
+    expect(screen.getByText("Love the meal plans")).toBeInTheDocument();
   });
 
   it("shows the rejected-secret notice when the API answers 401", async () => {

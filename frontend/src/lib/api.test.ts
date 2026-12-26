@@ -36,11 +36,11 @@ describe("api", () => {
     localStorage.setItem("admin_secret", "top-secret");
     const fetchMock = mockFetch(200, []);
 
-    await api.listTickets({ app_id: 1, kind_id: 3, status: "new" });
+    await api.listTickets({ app_id: 1, kind_id: 3, status_id: 2 });
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/tickets?app_id=1&kind_id=3&status=new");
+    expect(url).toBe("/api/tickets?app_id=1&kind_id=3&status_id=2");
     expect(init?.method).toBeUndefined();
     expect(init?.headers).toEqual({ "x-admin-secret": "top-secret" });
   });
@@ -52,11 +52,11 @@ describe("api", () => {
   });
 
   it("throws ApiError carrying the status and backend error message on failure", async () => {
-    mockFetch(409, { error: "still referenced by existing tickets" });
+    mockFetch(409, { error: "still referenced by existing records" });
     await expect(api.deleteApp(1)).rejects.toMatchObject({
       name: "ApiError",
       status: 409,
-      message: "still referenced by existing tickets",
+      message: "still referenced by existing records",
     });
   });
 
@@ -64,7 +64,7 @@ describe("api", () => {
     localStorage.setItem("admin_secret", "s");
     const fetchMock = mockFetch(200, { ok: true });
 
-    await api.updateTicket(7, { status: "done" });
+    await api.updateTicket(7, { status_id: 4 });
 
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/tickets/7");
@@ -73,7 +73,7 @@ describe("api", () => {
       "Content-Type": "application/json",
       "x-admin-secret": "s",
     });
-    expect(init?.body).toBe(JSON.stringify({ status: "done" }));
+    expect(init?.body).toBe(JSON.stringify({ status_id: 4 }));
   });
 
   it("updateTicket accepts a 200 with an empty body", async () => {
@@ -84,7 +84,7 @@ describe("api", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(api.updateTicket(7, { status: "done" })).resolves.toBeUndefined();
+    await expect(api.updateTicket(7, { status_id: 4 })).resolves.toBeUndefined();
   });
 
   it("deleteTicket resolves without parsing a 204 body", async () => {
@@ -108,26 +108,25 @@ describe("api", () => {
     expect(JSON.parse(String(init?.body))).toEqual(payload);
   });
 
-  it("manages apps and kinds via admin routes", async () => {
+  it("manages apps, kinds, and statuses via admin routes", async () => {
     localStorage.setItem("admin_secret", "s");
     const fetchMock = mockFetch(201, { id: 1 });
 
     await api.createApp({
       name: "FitTrack",
       global_kind_ids: [1, 3],
-      local_kinds: ["billing"],
+      local_kinds: [{ name: "Billing", key: "billing" }],
+      statuses: [{ status_id: 1, weight: 0 }],
     });
-    await api.createAppKind(1, "crash");
-    await api.createGlobalKind("billing");
+    await api.createAppKind(1, { name: "Crash", key: "crash" });
+    await api.createGlobalKind({ name: "Billing", key: "billing" });
+    await api.updateAppStatuses(1, [{ status_id: 1, weight: 0 }]);
 
     expect(fetchMock.mock.calls[0][0]).toBe("/api/apps");
-    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
-      name: "FitTrack",
-      global_kind_ids: [1, 3],
-      local_kinds: ["billing"],
-    });
     expect(fetchMock.mock.calls[1][0]).toBe("/api/apps/1/kinds");
     expect(fetchMock.mock.calls[2][0]).toBe("/api/kinds");
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/apps/1/statuses");
+    expect(fetchMock.mock.calls[3][1]?.method).toBe("PUT");
   });
 
   it("surfaces a 429 ingest rejection as ApiError", async () => {

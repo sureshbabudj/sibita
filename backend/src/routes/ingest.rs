@@ -2,7 +2,7 @@ use crate::{
     auth::check_secret,
     db,
     error::AppError,
-    models::{trim_cap, IngestPayload, TicketPriority, TicketStatus},
+    models::{trim_cap, IngestPayload, TicketPriority},
     notifier::TicketNotification,
     AppState,
 };
@@ -27,12 +27,12 @@ pub async fn ingest_ticket(
 
     let (app_name, kind_name) =
         db::resolve_app_and_kind(&state.db, payload.app_id, payload.kind_id).await?;
+    let (status_id, status_name) = db::default_status_for_app(&state.db, payload.app_id).await?;
 
     let name = trim_cap(&payload.name, 100);
     let email = trim_cap(&payload.email, 150);
     let message = trim_cap(&payload.message, 1500);
-    // Always force initial workflow state server-side on the public endpoint.
-    let status = TicketStatus::New;
+    // Always force initial workflow priority server-side on the public endpoint.
     let priority = TicketPriority::Normal;
 
     // Deduplicate identical non-blank submissions within the last 5 minutes.
@@ -54,15 +54,15 @@ pub async fn ingest_ticket(
     }
 
     sqlx::query(
-        "INSERT INTO tickets (app_id, kind_id, name, email, message, status, priority, priority_rank)
+        "INSERT INTO tickets (app_id, kind_id, status_id, name, email, message, priority, priority_rank)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(payload.app_id)
     .bind(payload.kind_id)
+    .bind(status_id)
     .bind(&name)
     .bind(&email)
     .bind(&message)
-    .bind(status)
     .bind(priority)
     .bind(priority.rank())
     .execute(&state.db)
@@ -71,7 +71,7 @@ pub async fn ingest_ticket(
     state.notifier.enqueue(TicketNotification {
         app: app_name,
         kind: kind_name,
-        status,
+        status: status_name,
         priority,
         name,
         email,

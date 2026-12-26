@@ -1,4 +1,4 @@
-use crate::models::{TicketPriority, TicketStatus};
+use crate::models::TicketPriority;
 use reqwest::Url;
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -10,7 +10,7 @@ const NOTIFY_QUEUE_CAPACITY: usize = 100;
 pub struct TicketNotification {
     pub app: String,
     pub kind: String,
-    pub status: TicketStatus,
+    pub status: String,
     pub priority: TicketPriority,
     pub name: String,
     pub email: String,
@@ -78,7 +78,7 @@ pub fn format_discord_message(n: &TicketNotification) -> String {
         "**[{}]** `{}` ({} / {})\n**From:** {} ({})\n{}",
         n.app,
         n.kind,
-        n.status.as_str(),
+        n.status,
         n.priority.as_str(),
         if n.name.is_empty() {
             "Anonymous"
@@ -109,7 +109,7 @@ mod tests {
         let n = TicketNotification {
             app: "FitTrack".into(),
             kind: "bug".into(),
-            status: TicketStatus::New,
+            status: "New".into(),
             priority: TicketPriority::Normal,
             name: "Ada".into(),
             email: "ada@example.com".into(),

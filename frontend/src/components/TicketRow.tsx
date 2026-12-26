@@ -19,9 +19,9 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { statusLabel, priorityLabel, kindLabel } from "@/lib/constants";
+import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
-import type { Ticket, TicketPriority, TicketStatus } from "@/types";
+import type { Ticket, TicketPriority } from "@/types";
 
 export function TicketRow({
   ticket,
@@ -37,10 +37,10 @@ export function TicketRow({
   fresh?: boolean;
 }) {
   const [confirming, setConfirming] = useState(false);
+  const isDone = ticket.status_key.toLowerCase() === "done";
 
   return (
-    <li className={cnRow(ticket, fresh)} data-testid="ticket-row">
-      {/* identity strip */}
+    <li className={cnRow(isDone, fresh)} data-testid="ticket-row">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <span className="font-mono text-xs text-ink-400">
           {String(ticket.id).padStart(4, "0")}
@@ -49,7 +49,8 @@ export function TicketRow({
         <Badge variant="outline" className="font-mono text-[11px]">
           {ticket.app_name}
         </Badge>
-        <Badge>{kindLabel(ticket.kind_name)}</Badge>
+        <Badge>{ticket.kind_name}</Badge>
+        <Badge variant="outline">{ticket.status_name}</Badge>
         <span className="min-w-0 truncate text-sm font-medium text-ink-100">
           {ticket.name || "Anonymous"}
         </span>
@@ -58,34 +59,13 @@ export function TicketRow({
         )}
       </div>
 
-      {/* message excerpt */}
       {ticket.message && (
         <p className="mt-1.5 max-w-3xl text-sm leading-relaxed text-ink-300">
           {ticket.message}
         </p>
       )}
 
-      {/* actions */}
       <div className="mt-2.5 flex flex-wrap items-center gap-2">
-        <Select
-          value={ticket.status}
-          onValueChange={(v) => onUpdate(ticket.id, { status: v })}
-        >
-          <SelectTrigger
-            className="h-9 w-[9.5rem] text-xs sm:h-7"
-            aria-label={`Status for ${ticket.app_name} #${ticket.id}`}
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(["new", "in_progress", "done"] as TicketStatus[]).map((s) => (
-              <SelectItem key={s} value={s}>
-                {statusLabel(s)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-
         <Select
           value={ticket.priority}
           onValueChange={(v) => onUpdate(ticket.id, { priority: v })}
@@ -126,7 +106,7 @@ export function TicketRow({
             <Button
               variant="ghost"
               size="sm"
-              className="gap-1.5 text-xs text-alert-400 hover:bg-alert-500/10 hover:text-alert-400 max-sm:h-9"
+              className="gap-1.5 text-xs text-alert-400 hover:bg-alert-soft hover:text-alert-400 max-sm:h-9"
             >
               <Trash2Icon className="size-3.5" aria-hidden />
               Delete
@@ -153,12 +133,10 @@ export function TicketRow({
   );
 }
 
-function cnRow(ticket: Ticket, fresh?: boolean) {
+function cnRow(isDone: boolean, fresh?: boolean) {
   return [
     "group relative rounded-lg border px-4 py-3 transition-colors",
-    ticket.status === "done"
-      ? "border-ink-800/70 bg-ink-900/40"
-      : "border-ink-800 bg-ink-900",
+    isDone ? "border-ink-800/70 bg-ink-900/40" : "border-ink-800 bg-ink-900",
     fresh ? "signal-sweep" : "",
   ]
     .filter(Boolean)
@@ -183,7 +161,7 @@ function cnLamp(priority: string) {
     case "normal":
       return `${base} bg-signal-400`;
     case "low":
-      return `${base} bg-steady-500`;
+      return `${base} bg-done-500`;
     default:
       return `${base} bg-ink-500`;
   }

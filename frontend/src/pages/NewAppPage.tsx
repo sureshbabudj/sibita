@@ -2,6 +2,10 @@ import { useState } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AppStatusesPicker,
+  validateStatusWeights,
+} from "@/components/AppStatusesPicker";
 import { GlobalKindsPicker } from "@/components/GlobalKindsPicker";
 import { WizardShell } from "@/components/WizardShell";
 import { Badge } from "@/components/ui/badge";
@@ -9,14 +13,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ApiError, api } from "@/lib/api";
-import { kindLabel } from "@/lib/constants";
-import type { KindRecord } from "@/types";
+import {
+  slugifyKey,
+  type AppStatusInput,
+  type KindRecord,
+  type LocalKindInput,
+  type LocalStatusInput,
+  type StatusRecord,
+} from "@/types";
 
 export function NewAppPage({
   globalKinds,
+  globalStatuses,
   onCreated,
 }: {
   globalKinds: KindRecord[];
+  globalStatuses: StatusRecord[];
   onCreated: () => void;
 }) {
   const navigate = useNavigate();
@@ -24,35 +36,90 @@ export function NewAppPage({
   const [submitting, setSubmitting] = useState(false);
   const [name, setName] = useState("");
   const [selectedGlobalIds, setSelectedGlobalIds] = useState<number[]>([]);
-  const [kindInput, setKindInput] = useState("");
-  const [localKinds, setLocalKinds] = useState<string[]>([]);
+  const [kindName, setKindName] = useState("");
+  const [kindKey, setKindKey] = useState("");
+  const [localKinds, setLocalKinds] = useState<LocalKindInput[]>([]);
+  const [selectedStatuses, setSelectedStatuses] = useState<AppStatusInput[] | null>(
+    null,
+  );
+  const [statusName, setStatusName] = useState("");
+  const [statusKey, setStatusKey] = useState("");
+  const [statusWeight, setStatusWeight] = useState("10");
+  const [localStatuses, setLocalStatuses] = useState<LocalStatusInput[]>([]);
 
-  const addKind = () => {
-    const trimmed = kindInput.trim();
-    if (!trimmed) return;
-    if (localKinds.some((k) => k.toLowerCase() === trimmed.toLowerCase())) {
-      setKindInput("");
+  const activeStatuses: AppStatusInput[] =
+    selectedStatuses ??
+    globalStatuses
+      .filter((s) => ["new", "in_progress", "done"].includes(s.key.toLowerCase()))
+      .map((s) => ({ status_id: s.id, weight: s.default_weight }));
+
+  const addLocalKind = () => {
+    const n = kindName.trim();
+    const k = (kindKey.trim() || slugifyKey(n)).toLowerCase();
+    if (!n || !k) return;
+    if (localKinds.some((x) => x.name.toLowerCase() === n.toLowerCase() || x.key === k)) {
+      toast.error("Duplicate local kind name or key.");
       return;
     }
-    setLocalKinds((prev) => [...prev, trimmed]);
-    setKindInput("");
+    setLocalKinds((prev) => [...prev, { name: n, key: k }]);
+    setKindName("");
+    setKindKey("");
   };
 
-  const totalSelected = selectedGlobalIds.length + localKinds.length;
-  const canNext = step === 0 ? name.trim().length > 0 : totalSelected >= 1;
+  const addLocalStatus = () => {
+    const n = statusName.trim();
+    const k = (statusKey.trim() || slugifyKey(n)).toLowerCase();
+    const w = Number.parseInt(statusWeight, 10);
+    if (!n || !k || Number.isNaN(w)) return;
+    if (
+      localStatuses.some((x) => x.name.toLowerCase() === n.toLowerCase() || x.key === k)
+    ) {
+      toast.error("Duplicate local status name or key.");
+      return;
+    }
+    setLocalStatuses((prev) => [...prev, { name: n, key: k, weight: w }]);
+    setStatusName("");
+    setStatusKey("");
+    setStatusWeight(String(w + 10));
+  };
 
-  const selectedGlobals = globalKinds.filter((k) =>
-    selectedGlobalIds.includes(k.id),
+  const totalKinds = selectedGlobalIds.length + localKinds.length;
+  const statusValidation = validateStatusWeights(
+    activeStatuses,
+    globalStatuses,
+    localStatuses,
   );
 
+  const canNext =
+    step === 0
+      ? name.trim().length > 0
+      : step === 1
+        ? totalKinds >= 1
+        : step === 2
+          ? !statusValidation.hasErrors
+          : totalKinds >= 1 && !statusValidation.hasErrors;
+
+  const selectedGlobals = globalKinds.filter((k) => selectedGlobalIds.includes(k.id));
+  const orderedStatusNames = [
+    ...activeStatuses.map((item) => ({
+      name: globalStatuses.find((s) => s.id === item.status_id)?.name ?? `#${item.status_id}`,
+      weight: item.weight,
+    })),
+    ...localStatuses.map((l) => ({ name: l.name, weight: l.weight })),
+  ]
+    .sort((a, b) => a.weight - b.weight)
+    .map((s) => s.name);
+
   const submit = async () => {
-    if (totalSelected < 1) return;
+    if (totalKinds < 1 || statusValidation.hasErrors) return;
     setSubmitting(true);
     try {
       const app = await api.createApp({
         name: name.trim(),
         global_kind_ids: selectedGlobalIds,
         local_kinds: localKinds,
+        statuses: activeStatuses,
+        local_statuses: localStatuses,
       });
       onCreated();
       toast.success(`Created ${app.name}.`);
@@ -67,10 +134,10 @@ export function NewAppPage({
   return (
     <WizardShell
       title="New app"
-      subtitle="Name the app and pick at least one global or app-specific kind."
+      subtitle="Name the app, pick its kinds, and configure its weighted swimlanes."
       backTo="/apps"
       backLabel="Back to apps"
-      steps={["Identity", "Kinds", "Review"]}
+      steps={["Identity", "Kinds", "Statuses", "Review"]}
       step={step}
       canNext={canNext}
       submitting={submitting}
@@ -106,20 +173,25 @@ export function NewAppPage({
 
           <div className="space-y-2 border-t border-ink-800 pt-4">
             <Label htmlFor="wizard-init-kind">App-specific kinds (optional)</Label>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <Input
                 id="wizard-init-kind"
-                value={kindInput}
-                onChange={(e) => setKindInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addKind();
-                  }
+                value={kindName}
+                onChange={(e) => {
+                  setKindName(e.target.value);
+                  setKindKey(slugifyKey(e.target.value));
                 }}
-                placeholder="e.g. billing"
+                placeholder="Name (e.g. Billing Issue)"
+                className="min-w-40 flex-1"
               />
-              <Button type="button" variant="outline" onClick={addKind} className="gap-1">
+              <Input
+                aria-label="Local kind key"
+                value={kindKey}
+                onChange={(e) => setKindKey(e.target.value)}
+                placeholder="key (e.g. billing_issue)"
+                className="w-40 font-mono text-xs"
+              />
+              <Button type="button" variant="outline" onClick={addLocalKind} className="gap-1">
                 <PlusIcon className="size-3.5" aria-hidden />
                 Add
               </Button>
@@ -127,15 +199,16 @@ export function NewAppPage({
             {localKinds.length > 0 && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {localKinds.map((k) => (
-                  <Badge key={k} className="gap-1 pr-1">
-                    {k}
+                  <Badge key={k.key} className="gap-1 pr-1">
+                    {k.name}
+                    <span className="font-mono text-[10px] opacity-75">({k.key})</span>
                     <button
                       type="button"
-                      aria-label={`Remove ${k}`}
+                      aria-label={`Remove ${k.name}`}
                       onClick={() =>
-                        setLocalKinds((prev) => prev.filter((item) => item !== k))
+                        setLocalKinds((prev) => prev.filter((item) => item.key !== k.key))
                       }
-                      className="rounded hover:bg-ink-950/30"
+                      className="rounded hover:bg-black/15"
                     >
                       <XIcon className="size-3" aria-hidden />
                     </button>
@@ -145,7 +218,7 @@ export function NewAppPage({
             )}
           </div>
 
-          {totalSelected < 1 && (
+          {totalKinds < 1 && (
             <p className="text-xs text-alert-400">
               Select at least 1 global kind or add an app-specific kind to continue.
             </p>
@@ -154,6 +227,80 @@ export function NewAppPage({
       )}
 
       {step === 2 && (
+        <>
+          <AppStatusesPicker
+            globalStatuses={globalStatuses}
+            draftLocalStatuses={localStatuses}
+            selected={activeStatuses}
+            onChange={setSelectedStatuses}
+          />
+
+          <div className="space-y-2 border-t border-ink-800 pt-4">
+            <Label htmlFor="wizard-init-status">App-specific statuses (optional)</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id="wizard-init-status"
+                value={statusName}
+                onChange={(e) => {
+                  setStatusName(e.target.value);
+                  setStatusKey(slugifyKey(e.target.value));
+                }}
+                placeholder="Name (e.g. QA Check)"
+                className="min-w-36 flex-1"
+              />
+              <Input
+                aria-label="Local status key"
+                value={statusKey}
+                onChange={(e) => setStatusKey(e.target.value)}
+                placeholder="key"
+                className="w-32 font-mono text-xs"
+              />
+              <Input
+                type="number"
+                aria-label="Local status weight"
+                value={statusWeight}
+                onChange={(e) => setStatusWeight(e.target.value)}
+                className="w-20 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                onClick={addLocalStatus}
+                className="gap-1"
+              >
+                <PlusIcon className="size-3.5" aria-hidden />
+                Add
+              </Button>
+            </div>
+            {localStatuses.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-1">
+                {localStatuses.map((s) => (
+                  <Badge key={s.key} className="gap-1 pr-1">
+                    {s.name}
+                    <span className="font-mono text-[10px] opacity-75">
+                      w:{s.weight}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${s.name}`}
+                      onClick={() =>
+                        setLocalStatuses((prev) =>
+                          prev.filter((item) => item.key !== s.key),
+                        )
+                      }
+                      className="rounded hover:bg-black/15"
+                    >
+                      <XIcon className="size-3" aria-hidden />
+                    </button>
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      {step === 3 && (
         <dl className="space-y-3 text-sm">
           <div className="flex items-center justify-between border-b border-ink-800 pb-2">
             <dt className="text-ink-400">App name</dt>
@@ -167,20 +314,26 @@ export function NewAppPage({
               ) : (
                 selectedGlobals.map((k) => (
                   <Badge key={k.id} variant="outline">
-                    {kindLabel(k.name)}
+                    {k.name}
                   </Badge>
                 ))
               )}
             </dd>
           </div>
-          <div>
+          <div className="border-b border-ink-800 pb-2">
             <dt className="mb-1.5 text-ink-400">App-specific kinds to create</dt>
             <dd className="flex flex-wrap gap-1.5">
               {localKinds.length === 0 ? (
                 <span className="text-xs text-ink-400">None</span>
               ) : (
-                localKinds.map((k) => <Badge key={k}>{k}</Badge>)
+                localKinds.map((k) => <Badge key={k.key}>{k.name}</Badge>)
               )}
+            </dd>
+          </div>
+          <div>
+            <dt className="mb-1 text-ink-400">Swimlane order</dt>
+            <dd className="font-medium text-ink-100">
+              {orderedStatusNames.join(" → ")}
             </dd>
           </div>
         </dl>

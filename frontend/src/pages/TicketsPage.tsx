@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckCircle2Icon,
   CircleDashedIcon,
   Columns3Icon,
   ListIcon,
-  LoaderCircleIcon,
   PencilIcon,
   PlusIcon,
   Trash2Icon,
@@ -23,20 +21,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/api";
-import { kindLabel, priorityLabel, statusLabel } from "@/lib/constants";
+import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
-import type { AppRecord, Ticket, TicketPatch, TicketPriority, TicketStatus } from "@/types";
-
-const COLUMNS: {
-  status: TicketStatus;
-  label: string;
-  icon: typeof CircleDashedIcon;
-}[] = [
-  { status: "new", label: "To do", icon: CircleDashedIcon },
-  { status: "in_progress", label: "In Progress", icon: LoaderCircleIcon },
-  { status: "done", label: "Done", icon: CheckCircle2Icon },
-];
+import type { AppRecord, AppStatus, Ticket, TicketPatch, TicketPriority } from "@/types";
 
 export function TicketsPage({
   secret,
@@ -54,12 +42,27 @@ export function TicketsPage({
   const [editing, setEditing] = useState<Ticket | null>(null);
 
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", activeAppId, "", secret],
+    queryKey: ["tickets", activeAppId, null, secret],
     queryFn: () => api.listTickets({ app_id: activeAppId }),
     enabled: secret !== "",
   });
 
   const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
+
+  // Automatic swimlane columns ordered by weight ASC.
+  const columns = useMemo<AppStatus[]>(() => {
+    if (activeApp) return activeApp.statuses;
+    const map = new Map<number, AppStatus>();
+    for (const app of apps) {
+      for (const s of app.statuses) {
+        const existing = map.get(s.id);
+        if (!existing || s.weight < existing.weight) {
+          map.set(s.id, s);
+        }
+      }
+    }
+    return [...map.values()].sort((a, b) => a.weight - b.weight || a.id - b.id);
+  }, [activeApp, apps]);
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -80,11 +83,18 @@ export function TicketsPage({
               patch.kind_id != null
                 ? targetApp?.kinds.find((k) => k.id === patch.kind_id)
                 : undefined;
+            const nextStatus =
+              patch.status_id != null
+                ? targetApp?.statuses.find((s) => s.id === patch.status_id)
+                : undefined;
             return {
               ...t,
               ...patch,
               app_name: nextApp?.name ?? t.app_name,
               kind_name: nextKind?.name ?? t.kind_name,
+              kind_key: nextKind?.key ?? t.kind_key,
+              status_name: nextStatus?.name ?? t.status_name,
+              status_key: nextStatus?.key ?? t.status_key,
             };
           }),
         );
@@ -112,7 +122,9 @@ export function TicketsPage({
     },
     onError: (err, _v, ctx) => {
       ctx?.snap.forEach(([key, data]) => qc.setQueryData(key, data));
-      toast.error(err instanceof ApiError ? err.message : "Delete failed — ticket restored.");
+      toast.error(
+        err instanceof ApiError ? err.message : "Delete failed — ticket restored.",
+      );
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tickets"] });
@@ -123,7 +135,6 @@ export function TicketsPage({
 
   return (
     <div className="space-y-5">
-      {/* View switcher row matching Image 1 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <div
@@ -167,18 +178,16 @@ export function TicketsPage({
 
       {ticketsQuery.isLoading ? (
         <div className="grid gap-4 md:grid-cols-3">
-          {COLUMNS.map((c) => (
+          {[0, 1, 2].map((i) => (
             <div
-              key={c.status}
+              key={i}
               className="h-64 animate-pulse rounded-xl border border-ink-800 bg-ink-850"
             />
           ))}
         </div>
       ) : ticketsQuery.isError ? (
         <div className="rounded-xl border border-alert-500/30 bg-alert-soft px-6 py-10 text-center">
-          <p className="text-sm font-medium text-alert-400">
-            Could not load issues.
-          </p>
+          <p className="text-sm font-medium text-alert-400">Could not load issues.</p>
           <Button
             variant="outline"
             size="sm"
@@ -188,28 +197,37 @@ export function TicketsPage({
             Retry
           </Button>
         </div>
+      ) : columns.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-ink-700 bg-ink-900 px-6 py-12 text-center">
+          <p className="text-sm font-medium text-ink-200">No swimlanes configured yet.</p>
+          <p className="mt-1 text-xs text-ink-400">
+            Create an app and enable at least one status to generate swimlanes.
+          </p>
+          <Button asChild variant="outline" size="sm" className="mt-4">
+            <Link to="/apps/new">Create app</Link>
+          </Button>
+        </div>
       ) : (
         <div
-          className="grid gap-4 lg:grid-cols-3"
+          className="flex gap-4 overflow-x-auto pb-2"
           data-testid="kanban-board"
         >
-          {COLUMNS.map((col) => {
-            const Icon = col.icon;
-            const items = allTickets.filter((t) => t.status === col.status);
+          {columns.map((col) => {
+            const items = allTickets.filter((t) => t.status_id === col.id);
             return (
               <section
-                key={col.status}
-                aria-label={col.label}
-                className="flex min-h-[24rem] flex-col rounded-xl border border-ink-800 bg-ink-850/75 p-3"
+                key={col.id}
+                aria-label={col.name}
+                className="flex min-h-[24rem] w-72 shrink-0 flex-col rounded-xl border border-ink-800 bg-ink-850/75 p-3 lg:flex-1"
               >
                 <header className="mb-3 flex items-center gap-2 px-1">
-                  <Icon className="size-4 text-ink-400" aria-hidden />
-                  <h2 className="text-sm font-semibold text-ink-100">{col.label}</h2>
+                  <CircleDashedIcon className="size-4 text-ink-400" aria-hidden />
+                  <h2 className="text-sm font-semibold text-ink-100">{col.name}</h2>
                   <span className="font-mono text-xs text-ink-400">{items.length}</span>
                   <span className="flex-1" />
                   <Link
                     to={activeAppId ? `/tickets/new?app_id=${activeAppId}` : "/tickets/new"}
-                    aria-label={`Add issue to ${col.label}`}
+                    aria-label={`Add issue to ${col.name}`}
                     className="flex size-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100"
                   >
                     <PlusIcon className="size-3.5" aria-hidden />
@@ -227,15 +245,20 @@ export function TicketsPage({
                   </div>
                 ) : (
                   <div className="flex flex-col gap-2.5">
-                    {items.map((ticket) => (
-                      <KanbanCard
-                        key={ticket.id}
-                        ticket={ticket}
-                        onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
-                        onDelete={(id) => deleteTicket.mutate(id)}
-                        onEdit={setEditing}
-                      />
-                    ))}
+                    {items.map((ticket) => {
+                      const appStatuses =
+                        apps.find((a) => a.id === ticket.app_id)?.statuses ?? [];
+                      return (
+                        <KanbanCard
+                          key={ticket.id}
+                          ticket={ticket}
+                          statuses={appStatuses}
+                          onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
+                          onDelete={(id) => deleteTicket.mutate(id)}
+                          onEdit={setEditing}
+                        />
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -265,15 +288,19 @@ export function TicketsPage({
 
 function KanbanCard({
   ticket,
+  statuses,
   onUpdate,
   onDelete,
   onEdit,
 }: {
   ticket: Ticket;
+  statuses: AppStatus[];
   onUpdate: (id: number, patch: TicketPatch) => void;
   onDelete: (id: number) => void;
   onEdit: (ticket: Ticket) => void;
 }) {
+  const isDone = ticket.status_key.toLowerCase() === "done";
+
   return (
     <article
       data-testid="ticket-card"
@@ -299,12 +326,8 @@ function KanbanCard({
           <button
             type="button"
             aria-label={`Delete issue #${ticket.id}`}
-            disabled={ticket.status !== "done"}
-            title={
-              ticket.status !== "done"
-                ? "Mark issue as Done before deleting"
-                : "Delete issue"
-            }
+            disabled={!isDone}
+            title={!isDone ? "Mark issue as Done before deleting" : "Delete issue"}
             onClick={() => onDelete(ticket.id)}
             className="flex size-6 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
@@ -344,13 +367,13 @@ function KanbanCard({
           </SelectContent>
         </Select>
 
-        <Badge className="text-[11px]">{kindLabel(ticket.kind_name)}</Badge>
+        <Badge className="text-[11px]">{ticket.kind_name}</Badge>
 
         <span className="flex-1" />
 
         <Select
-          value={ticket.status}
-          onValueChange={(v) => onUpdate(ticket.id, { status: v })}
+          value={String(ticket.status_id)}
+          onValueChange={(v) => onUpdate(ticket.id, { status_id: Number(v) })}
         >
           <SelectTrigger
             aria-label={`Status for #${ticket.id}`}
@@ -359,9 +382,9 @@ function KanbanCard({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {(["new", "in_progress", "done"] as TicketStatus[]).map((s) => (
-              <SelectItem key={s} value={s}>
-                {statusLabel(s)}
+            {statuses.map((s) => (
+              <SelectItem key={s.id} value={String(s.id)}>
+                {s.name}
               </SelectItem>
             ))}
           </SelectContent>

@@ -26,16 +26,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ApiError, api } from "@/lib/api";
-import { kindLabel, priorityLabel, statusLabel } from "@/lib/constants";
+import { priorityLabel } from "@/lib/constants";
 import { formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
   AppRecord,
   KindRecord,
+  StatusRecord,
   Ticket,
   TicketPatch,
   TicketPriority,
-  TicketStatus,
 } from "@/types";
 
 type SortKey = "priority" | "newest" | "oldest" | "app";
@@ -44,17 +44,19 @@ export function IssuesPage({
   secret,
   apps,
   globalKinds,
+  globalStatuses,
 }: {
   secret: string;
   apps: AppRecord[];
   globalKinds: KindRecord[];
+  globalStatuses: StatusRecord[];
 }) {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
 
   const appFilter = params.get("app_id") ?? "all";
   const kindFilter = params.get("kind_id") ?? "all";
-  const statusFilter = params.get("status") ?? "all";
+  const statusFilter = params.get("status_id") ?? "all";
   const priorityFilter = params.get("priority") ?? "all";
   const query = params.get("q") ?? "";
 
@@ -74,7 +76,7 @@ export function IssuesPage({
   const clearAll = () => setParams({});
 
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", null, "", secret],
+    queryKey: ["tickets", null, null, secret],
     queryFn: () => api.listTickets({}),
     enabled: secret !== "",
   });
@@ -91,18 +93,28 @@ export function IssuesPage({
     return [...map.values()];
   }, [apps, globalKinds, appFilter]);
 
+  const filterStatuses = useMemo(() => {
+    if (appFilter !== "all") {
+      return apps.find((a) => String(a.id) === appFilter)?.statuses ?? [];
+    }
+    return globalStatuses.map((s) => ({ id: s.id, name: s.name, weight: s.default_weight }));
+  }, [apps, globalStatuses, appFilter]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = (ticketsQuery.data ?? []).filter((t) => {
       if (appFilter !== "all" && String(t.app_id) !== appFilter) return false;
       if (kindFilter !== "all" && String(t.kind_id) !== kindFilter) return false;
-      if (statusFilter !== "all" && t.status !== statusFilter) return false;
+      if (statusFilter !== "all" && String(t.status_id) !== statusFilter) return false;
       if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
       if (q) {
         const hay = [
           String(t.id),
           t.app_name,
           t.kind_name,
+          t.kind_key,
+          t.status_name,
+          t.status_key,
           t.name,
           t.email,
           t.message,
@@ -152,11 +164,12 @@ export function IssuesPage({
     const kind = allKinds.find((k) => String(k.id) === kindFilter);
     activeFilters.push({
       key: "kind_id",
-      label: `Kind: ${kind ? kindLabel(kind.name) : kindFilter}`,
+      label: `Kind: ${kind ? kind.name : kindFilter}`,
     });
   }
   if (statusFilter !== "all") {
-    activeFilters.push({ key: "status", label: `Status: ${statusLabel(statusFilter)}` });
+    const st = filterStatuses.find((s) => String(s.id) === statusFilter);
+    activeFilters.push({ key: "status_id", label: `Status: ${st?.name ?? statusFilter}` });
   }
   if (priorityFilter !== "all") {
     activeFilters.push({
@@ -167,7 +180,6 @@ export function IssuesPage({
 
   return (
     <div className="space-y-4">
-      {/* View tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div
           role="tablist"
@@ -199,7 +211,6 @@ export function IssuesPage({
         </span>
       </div>
 
-      {/* Jira-style action bar matching Image 2 */}
       <div className="rounded-xl border border-ink-800 bg-ink-900 p-4">
         <div className="mb-4 flex flex-wrap items-center gap-2.5">
           <Button asChild size="sm" className="gap-1.5">
@@ -226,7 +237,6 @@ export function IssuesPage({
 
           <span className="flex-1" />
 
-          {/* Filter popover */}
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm" className="gap-1.5">
@@ -258,19 +268,20 @@ export function IssuesPage({
                   { value: "all", label: "All kinds" },
                   ...allKinds.map((k) => ({
                     value: String(k.id),
-                    label: kindLabel(k.name),
+                    label: k.name,
                   })),
                 ]}
               />
               <FilterSelect
                 label="Status"
                 value={statusFilter}
-                onChange={(v) => setParam("status", v)}
+                onChange={(v) => setParam("status_id", v)}
                 options={[
                   { value: "all", label: "All statuses" },
-                  { value: "new", label: "To do" },
-                  { value: "in_progress", label: "In Progress" },
-                  { value: "done", label: "Done" },
+                  ...filterStatuses.map((s) => ({
+                    value: String(s.id),
+                    label: s.name,
+                  })),
                 ]}
               />
               <FilterSelect
@@ -297,7 +308,6 @@ export function IssuesPage({
             </PopoverContent>
           </Popover>
 
-          {/* Sort popover */}
           <Popover>
             <PopoverTrigger asChild>
               <Button variant="outline" size="sm" className="gap-1.5">
@@ -332,7 +342,6 @@ export function IssuesPage({
           </Popover>
         </div>
 
-        {/* Active filter chips */}
         {activeFilters.length > 0 && (
           <div className="mb-3 flex flex-wrap items-center gap-1.5">
             {activeFilters.map((f) => (
@@ -358,7 +367,6 @@ export function IssuesPage({
           </div>
         )}
 
-        {/* Bordered issue table */}
         <div className="overflow-x-auto rounded-lg border border-ink-800">
           <table className="w-full min-w-[760px] border-collapse text-left text-sm">
             <thead>
@@ -381,118 +389,126 @@ export function IssuesPage({
                   </td>
                 </tr>
               ) : (
-                filtered.map((t) => (
-                  <tr
-                    key={t.id}
-                    data-testid="issue-row"
-                    className="transition-colors hover:bg-ink-850/40"
-                  >
-                    <td className="max-w-xs px-3 py-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditing(t)}
-                        className="flex items-center gap-2 text-left hover:text-signal-500"
-                      >
-                        <span className="font-mono text-[11px] text-ink-400">
-                          #{String(t.id).padStart(4, "0")}
-                        </span>
-                        <span className="truncate font-medium text-ink-100">
-                          {t.message || t.name || "Untitled issue"}
-                        </span>
-                      </button>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge variant="outline">{t.app_name}</Badge>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Badge>{kindLabel(t.kind_name)}</Badge>
-                    </td>
-                    <td className="px-3 py-2.5 text-xs text-ink-300">
-                      <div>{t.name || "Anonymous"}</div>
-                      {t.email && <div className="text-ink-400">{t.email}</div>}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Select
-                        value={t.status}
-                        onValueChange={(v) =>
-                          updateTicket.mutate({ id: t.id, patch: { status: v } })
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label={`Status for #${t.id}`}
-                          className="h-7 w-28 text-xs"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(["new", "in_progress", "done"] as TicketStatus[]).map((s) => (
-                            <SelectItem key={s} value={s}>
-                              {statusLabel(s)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <Select
-                        value={t.priority}
-                        onValueChange={(v) =>
-                          updateTicket.mutate({ id: t.id, patch: { priority: v } })
-                        }
-                      >
-                        <SelectTrigger
-                          aria-label={`Priority for #${t.id}`}
-                          className={cn(
-                            "h-7 w-24 border-0 text-xs font-medium",
-                            t.priority === "high"
-                              ? "bg-alert-soft text-alert-400"
-                              : t.priority === "normal"
-                                ? "bg-warn-soft text-warn-fg"
-                                : "bg-done-soft text-done-400",
-                          )}
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {(["low", "normal", "high"] as TicketPriority[]).map((p) => (
-                            <SelectItem key={p} value={p}>
-                              {priorityLabel(p)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-ink-400">
-                      {formatTimestamp(t.created_at)}
-                    </td>
-                    <td className="px-3 py-2.5 text-right">
-                      <div className="inline-flex items-center gap-1">
+                filtered.map((t) => {
+                  const rowStatuses =
+                    apps.find((a) => a.id === t.app_id)?.statuses ?? [];
+                  const isDone = t.status_key.toLowerCase() === "done";
+                  return (
+                    <tr
+                      key={t.id}
+                      data-testid="issue-row"
+                      className="transition-colors hover:bg-ink-850/40"
+                    >
+                      <td className="max-w-xs px-3 py-2.5">
                         <button
                           type="button"
-                          aria-label={`Edit issue #${t.id}`}
                           onClick={() => setEditing(t)}
-                          className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-ink-850 hover:text-ink-100"
+                          className="flex items-center gap-2 text-left hover:text-signal-500"
                         >
-                          <PencilIcon className="size-3.5" aria-hidden />
+                          <span className="font-mono text-[11px] text-ink-400">
+                            #{String(t.id).padStart(4, "0")}
+                          </span>
+                          <span className="truncate font-medium text-ink-100">
+                            {t.message || t.name || "Untitled issue"}
+                          </span>
                         </button>
-                        <button
-                          type="button"
-                          aria-label={`Delete issue #${t.id}`}
-                          disabled={t.status !== "done"}
-                          title={
-                            t.status !== "done"
-                              ? "Mark issue as Done before deleting"
-                              : "Delete issue"
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge variant="outline">{t.app_name}</Badge>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Badge>{t.kind_name}</Badge>
+                      </td>
+                      <td className="px-3 py-2.5 text-xs text-ink-300">
+                        <div>{t.name || "Anonymous"}</div>
+                        {t.email && <div className="text-ink-400">{t.email}</div>}
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Select
+                          value={String(t.status_id)}
+                          onValueChange={(v) =>
+                            updateTicket.mutate({
+                              id: t.id,
+                              patch: { status_id: Number(v) },
+                            })
                           }
-                          onClick={() => deleteTicket.mutate(t.id)}
-                          className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
                         >
-                          <Trash2Icon className="size-3.5" aria-hidden />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                          <SelectTrigger
+                            aria-label={`Status for #${t.id}`}
+                            className="h-7 w-32 text-xs"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {rowStatuses.map((s) => (
+                              <SelectItem key={s.id} value={String(s.id)}>
+                                {s.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <Select
+                          value={t.priority}
+                          onValueChange={(v) =>
+                            updateTicket.mutate({ id: t.id, patch: { priority: v } })
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={`Priority for #${t.id}`}
+                            className={cn(
+                              "h-7 w-24 border-0 text-xs font-medium",
+                              t.priority === "high"
+                                ? "bg-alert-soft text-alert-400"
+                                : t.priority === "normal"
+                                  ? "bg-warn-soft text-warn-fg"
+                                  : "bg-done-soft text-done-400",
+                            )}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(["low", "normal", "high"] as TicketPriority[]).map((p) => (
+                              <SelectItem key={p} value={p}>
+                                {priorityLabel(p)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11px] text-ink-400">
+                        {formatTimestamp(t.created_at)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label={`Edit issue #${t.id}`}
+                            onClick={() => setEditing(t)}
+                            className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-ink-850 hover:text-ink-100"
+                          >
+                            <PencilIcon className="size-3.5" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete issue #${t.id}`}
+                            disabled={!isDone}
+                            title={
+                              !isDone
+                                ? "Mark issue as Done before deleting"
+                                : "Delete issue"
+                            }
+                            onClick={() => deleteTicket.mutate(t.id)}
+                            className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            <Trash2Icon className="size-3.5" aria-hidden />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

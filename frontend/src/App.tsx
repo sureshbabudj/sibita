@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import {
   ChevronDownIcon,
+  CircleDotIcon,
   FolderIcon,
   InboxIcon,
   LayersIcon,
@@ -48,6 +49,7 @@ import { KindsPage } from "@/pages/KindsPage";
 import { NewAppPage } from "@/pages/NewAppPage";
 import { NewKindPage } from "@/pages/NewKindPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
+import { StatusesPage } from "@/pages/StatusesPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 
 const Icon = () => (
@@ -103,6 +105,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/issues")) return "All Issues";
   if (pathname.startsWith("/apps")) return "Apps";
   if (pathname.startsWith("/kinds")) return "Kinds";
+  if (pathname.startsWith("/statuses")) return "Statuses";
   return "Board";
 }
 
@@ -127,8 +130,14 @@ function DeskRoutes() {
     enabled: secret !== "",
   });
 
+  const statusesQuery = useQuery({
+    queryKey: ["statuses", secret],
+    queryFn: () => api.listStatuses(),
+    enabled: secret !== "",
+  });
+
   const rosterQuery = useQuery({
-    queryKey: ["tickets", null, "", secret],
+    queryKey: ["tickets", null, null, secret],
     queryFn: () => api.listTickets({}),
     enabled: secret !== "",
   });
@@ -138,17 +147,23 @@ function DeskRoutes() {
     () => globalKindsQuery.data ?? [],
     [globalKindsQuery.data],
   );
+  const globalStatuses = useMemo(
+    () => statusesQuery.data ?? [],
+    [statusesQuery.data],
+  );
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
 
   const refreshAll = () => {
     void qc.invalidateQueries({ queryKey: ["apps"] });
     void qc.invalidateQueries({ queryKey: ["kinds"] });
+    void qc.invalidateQueries({ queryKey: ["statuses"] });
     void qc.invalidateQueries({ queryKey: ["tickets"] });
   };
 
   const unauthorized = [
     appsQuery.error,
     globalKindsQuery.error,
+    statusesQuery.error,
     rosterQuery.error,
   ].some((err) => err instanceof ApiError && err.status === 401);
 
@@ -244,6 +259,13 @@ function DeskRoutes() {
             icon={TagIcon}
             label="Kinds"
             count={globalKinds.length}
+            onClick={() => setSidebarOpen(false)}
+          />
+          <SidebarLink
+            to="/statuses"
+            icon={CircleDotIcon}
+            label="Statuses"
+            count={globalStatuses.length}
             onClick={() => setSidebarOpen(false)}
           />
         </div>
@@ -381,7 +403,12 @@ function DeskRoutes() {
             <Route
               path="/issues"
               element={
-                <IssuesPage secret={secret} apps={apps} globalKinds={globalKinds} />
+                <IssuesPage
+                  secret={secret}
+                  apps={apps}
+                  globalKinds={globalKinds}
+                  globalStatuses={globalStatuses}
+                />
               }
             />
             <Route
@@ -394,6 +421,7 @@ function DeskRoutes() {
                 <AppsPage
                   apps={apps}
                   globalKinds={globalKinds}
+                  globalStatuses={globalStatuses}
                   loading={appsQuery.isLoading}
                   onChanged={refreshAll}
                 />
@@ -401,7 +429,23 @@ function DeskRoutes() {
             />
             <Route
               path="/apps/new"
-              element={<NewAppPage globalKinds={globalKinds} onCreated={refreshAll} />}
+              element={
+                <NewAppPage
+                  globalKinds={globalKinds}
+                  globalStatuses={globalStatuses}
+                  onCreated={refreshAll}
+                />
+              }
+            />
+            <Route
+              path="/statuses"
+              element={
+                <StatusesPage
+                  apps={apps}
+                  statuses={globalStatuses}
+                  onChanged={refreshAll}
+                />
+              }
             />
             <Route
               path="/kinds"

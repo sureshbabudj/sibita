@@ -18,13 +18,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { kindLabel } from "@/lib/constants";
 import type { AppRecord, Ticket, TicketPatch } from "@/types";
 
-/**
- * Caller mounts this with `key={ticket.id}` so local draft state resets
- * whenever a different ticket is opened.
- */
 export function TicketEditDialog({
   ticket,
   apps,
@@ -41,18 +36,25 @@ export function TicketEditDialog({
   const [draft, setDraft] = useState<Ticket>(ticket);
   const selectedApp = apps.find((a) => a.id === draft.app_id);
   const kinds = selectedApp?.kinds ?? [];
+  const statuses = selectedApp?.statuses ?? [];
 
   const handleAppChange = (rawId: string) => {
     const nextAppId = Number(rawId);
     const nextApp = apps.find((a) => a.id === nextAppId);
     const keepKind = nextApp?.kinds.some((k) => k.id === draft.kind_id);
     const fallbackKind = nextApp?.kinds[0];
+    const keepStatus = nextApp?.statuses.some((s) => s.id === draft.status_id);
+    const fallbackStatus = nextApp?.statuses[0];
     setDraft({
       ...draft,
       app_id: nextAppId,
       app_name: nextApp?.name ?? draft.app_name,
       kind_id: keepKind ? draft.kind_id : (fallbackKind?.id ?? 0),
       kind_name: keepKind ? draft.kind_name : (fallbackKind?.name ?? ""),
+      kind_key: keepKind ? draft.kind_key : (fallbackKind?.key ?? ""),
+      status_id: keepStatus ? draft.status_id : (fallbackStatus?.id ?? 0),
+      status_name: keepStatus ? draft.status_name : (fallbackStatus?.name ?? ""),
+      status_key: keepStatus ? draft.status_key : (fallbackStatus?.key ?? ""),
     });
   };
 
@@ -63,19 +65,31 @@ export function TicketEditDialog({
       ...draft,
       kind_id: nextKindId,
       kind_name: nextKind?.name ?? draft.kind_name,
+      kind_key: nextKind?.key ?? draft.kind_key,
+    });
+  };
+
+  const handleStatusChange = (rawId: string) => {
+    const nextStatusId = Number(rawId);
+    const nextStatus = statuses.find((s) => s.id === nextStatusId);
+    setDraft({
+      ...draft,
+      status_id: nextStatusId,
+      status_name: nextStatus?.name ?? draft.status_name,
+      status_key: nextStatus?.key ?? draft.status_key,
     });
   };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!draft.kind_id) return;
+    if (!draft.kind_id || !draft.status_id) return;
     onSave(draft.id, {
       app_id: draft.app_id,
       kind_id: draft.kind_id,
+      status_id: draft.status_id,
       name: draft.name,
       email: draft.email,
       message: draft.message,
-      status: draft.status,
       priority: draft.priority,
     });
     onOpenChange(false);
@@ -85,9 +99,9 @@ export function TicketEditDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit ticket #{ticket.id}</DialogTitle>
+          <DialogTitle>Edit issue #{ticket.id}</DialogTitle>
           <DialogDescription>
-            {kindLabel(ticket.kind_name)} · {ticket.app_name}
+            {ticket.kind_name} · {ticket.app_name}
           </DialogDescription>
         </DialogHeader>
 
@@ -121,7 +135,26 @@ export function TicketEditDialog({
                 <SelectContent>
                   {kinds.map((k) => (
                     <SelectItem key={k.id} value={String(k.id)}>
-                      {kindLabel(k.name)}
+                      {k.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Status</Label>
+              <Select
+                value={draft.status_id ? String(draft.status_id) : ""}
+                onValueChange={handleStatusChange}
+                disabled={statuses.length === 0}
+              >
+                <SelectTrigger aria-label="Status">
+                  <SelectValue placeholder="No statuses" />
+                </SelectTrigger>
+                <SelectContent>
+                  {statuses.map((s) => (
+                    <SelectItem key={s.id} value={String(s.id)}>
+                      {s.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -157,7 +190,7 @@ export function TicketEditDialog({
                 Cancel
               </Button>
             </DialogClose>
-            <Button type="submit" disabled={!draft.kind_id}>
+            <Button type="submit" disabled={!draft.kind_id || !draft.status_id}>
               Save changes
             </Button>
           </div>

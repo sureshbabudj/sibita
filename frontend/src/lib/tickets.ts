@@ -1,8 +1,8 @@
 import type { Ticket } from "@/types";
 
-/** Open signal = anything not yet resolved (done). */
+/** Open signal = anything whose status key is not `done`. */
 export function isOpen(t: Ticket): boolean {
-  return t.status !== "done";
+  return t.status_key.toLowerCase() !== "done";
 }
 
 /** Open count for one app ID, or for all apps when omitted. */
