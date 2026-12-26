@@ -1,0 +1,559 @@
+import { useMemo, useState } from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import {
+  ChevronDownIcon,
+  FolderIcon,
+  InboxIcon,
+  LayersIcon,
+  ListChecksIcon,
+  LockIcon,
+  MenuIcon,
+  MoonIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  SettingsIcon,
+  SunIcon,
+  TagIcon,
+  XIcon,
+} from "lucide-react";
+import {
+  BrowserRouter,
+  Link,
+  MemoryRouter,
+  NavLink,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+} from "react-router-dom";
+import { AccessGate } from "@/components/AccessGate";
+import { GlobalSearch } from "@/components/GlobalSearch";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { useAdminSecret } from "@/hooks/useAdminSecret";
+import { useTheme } from "@/hooks/useTheme";
+import { ApiError, api } from "@/lib/api";
+import { openCount } from "@/lib/tickets";
+import { cn } from "@/lib/utils";
+import { AppsPage } from "@/pages/AppsPage";
+import { IssuesPage } from "@/pages/IssuesPage";
+import { KindsPage } from "@/pages/KindsPage";
+import { NewAppPage } from "@/pages/NewAppPage";
+import { NewKindPage } from "@/pages/NewKindPage";
+import { NewTicketPage } from "@/pages/NewTicketPage";
+import { TicketsPage } from "@/pages/TicketsPage";
+
+const Icon = () => (
+  <svg
+    xmlns="http://www.w3.org/2000/svg"
+    viewBox="0 0 32 32"
+    className="w-full h-full"
+    fill="none"
+    aria-hidden
+  >
+    <path
+      d="M8.5 16.5a7.5 7.5 0 0 1 15 0"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+    />
+    <circle cx="16" cy="19" r="3" fill="currentColor" />
+  </svg>
+);
+
+export default function App({ initialEntries }: { initialEntries?: string[] } = {}) {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            staleTime: 15_000,
+            retry: (failureCount, error) =>
+              !(error instanceof ApiError && error.status === 401) && failureCount < 1,
+            refetchOnWindowFocus: true,
+          },
+        },
+      }),
+  );
+
+  const shell = (
+    <QueryClientProvider client={client}>
+      <DeskRoutes />
+    </QueryClientProvider>
+  );
+
+  return initialEntries ? (
+    <MemoryRouter initialEntries={initialEntries}>{shell}</MemoryRouter>
+  ) : (
+    <BrowserRouter>{shell}</BrowserRouter>
+  );
+}
+
+function pageTitle(pathname: string): string {
+  if (pathname.startsWith("/tickets/new")) return "New issue";
+  if (pathname.startsWith("/apps/new")) return "New app";
+  if (pathname.startsWith("/kinds/new")) return "New kind";
+  if (pathname.startsWith("/issues")) return "All Issues";
+  if (pathname.startsWith("/apps")) return "Apps";
+  if (pathname.startsWith("/kinds")) return "Kinds";
+  return "Board";
+}
+
+function DeskRoutes() {
+  const { secret, save } = useAdminSecret();
+  const { theme, toggle: toggleTheme } = useTheme();
+  const qc = useQueryClient();
+  const location = useLocation();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [appsExpanded, setAppsExpanded] = useState(true);
+
+  const appsQuery = useQuery({
+    queryKey: ["apps", secret],
+    queryFn: () => api.listApps(),
+    enabled: secret !== "",
+  });
+
+  const globalKindsQuery = useQuery({
+    queryKey: ["kinds", "global", secret],
+    queryFn: () => api.listGlobalKinds(),
+    enabled: secret !== "",
+  });
+
+  const rosterQuery = useQuery({
+    queryKey: ["tickets", null, "", secret],
+    queryFn: () => api.listTickets({}),
+    enabled: secret !== "",
+  });
+
+  const apps = useMemo(() => appsQuery.data ?? [], [appsQuery.data]);
+  const globalKinds = useMemo(
+    () => globalKindsQuery.data ?? [],
+    [globalKindsQuery.data],
+  );
+  const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data]);
+
+  const refreshAll = () => {
+    void qc.invalidateQueries({ queryKey: ["apps"] });
+    void qc.invalidateQueries({ queryKey: ["kinds"] });
+    void qc.invalidateQueries({ queryKey: ["tickets"] });
+  };
+
+  const unauthorized = [
+    appsQuery.error,
+    globalKindsQuery.error,
+    rosterQuery.error,
+  ].some((err) => err instanceof ApiError && err.status === 401);
+
+  if (secret === "") {
+    return <AccessGate onUnlock={save} />;
+  }
+
+  if (unauthorized) {
+    return (
+      <AccessGate
+        key="gate-rejected"
+        onUnlock={(s) => {
+          save(s);
+          qc.clear();
+        }}
+        notice="That secret was rejected — enter it again."
+      />
+    );
+  }
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col bg-ink-900">
+      {/* Brand + theme toggle */}
+      <div className="flex h-14 items-center justify-between border-b border-ink-800 px-4">
+        <Link
+          to="/tickets"
+          onClick={() => setSidebarOpen(false)}
+          className="flex items-center gap-2"
+        >
+          <span className="flex size-7 items-center justify-center rounded-md bg-signal-500 p-0.5 text-white">
+            <Icon />
+          </span>
+          <span className="text-sm font-bold tracking-tight text-ink-50">Sibita</span>
+        </Link>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            className="flex size-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100"
+          >
+            {theme === "dark" ? (
+              <SunIcon className="size-4" aria-hidden />
+            ) : (
+              <MoonIcon className="size-4" aria-hidden />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            aria-label="Close sidebar"
+            className="flex size-7 items-center justify-center rounded-md text-ink-400 hover:bg-ink-850 lg:hidden"
+          >
+            <XIcon className="size-4" aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      {/* Navigation */}
+      <nav aria-label="Primary" className="flex-1 space-y-6 overflow-y-auto px-3 py-4">
+        <div>
+          <p className="mb-1.5 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
+            Main menu
+          </p>
+          <SidebarLink
+            to="/tickets"
+            icon={InboxIcon}
+            label="Board"
+            onClick={() => setSidebarOpen(false)}
+          />
+          <SidebarLink
+            to="/issues"
+            icon={ListChecksIcon}
+            label="All Issues"
+            count={roster.length}
+            onClick={() => setSidebarOpen(false)}
+          />
+        </div>
+
+        <div>
+          <p className="mb-1.5 px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400">
+            Workspace
+          </p>
+          <SidebarLink
+            to="/apps"
+            icon={LayersIcon}
+            label="Apps"
+            count={apps.length}
+            onClick={() => setSidebarOpen(false)}
+          />
+          <SidebarLink
+            to="/kinds"
+            icon={TagIcon}
+            label="Kinds"
+            count={globalKinds.length}
+            onClick={() => setSidebarOpen(false)}
+          />
+        </div>
+
+        <div>
+          <button
+            type="button"
+            onClick={() => setAppsExpanded((v) => !v)}
+            className="mb-1.5 flex w-full items-center justify-between px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400 hover:text-ink-200"
+          >
+            Your apps
+            <ChevronDownIcon
+              className={cn(
+                "size-3.5 transition-transform",
+                !appsExpanded && "-rotate-90",
+              )}
+              aria-hidden
+            />
+          </button>
+          {appsExpanded && (
+            <div className="space-y-0.5">
+              {apps.length === 0 ? (
+                <Link
+                  to="/apps/new"
+                  onClick={() => setSidebarOpen(false)}
+                  className="block rounded-md px-2 py-1.5 text-xs text-signal-500 hover:bg-ink-850"
+                >
+                  + Create first app
+                </Link>
+              ) : (
+                apps.map((app) => {
+                  const open = openCount(roster, app.id);
+                  return (
+                    <Link
+                      key={app.id}
+                      to={`/tickets?app_id=${app.id}`}
+                      onClick={() => setSidebarOpen(false)}
+                      className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+                    >
+                      <FolderIcon className="size-3.5 shrink-0 text-ink-400" aria-hidden />
+                      <span className="flex-1 truncate font-medium">{app.name}</span>
+                      <span className="font-mono text-[11px] text-ink-400">{open}</span>
+                    </Link>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      </nav>
+
+      {/* Footer */}
+      <div className="border-t border-ink-800 p-3">
+        <div className="flex items-center justify-between">
+          <AccessSettingsPopover secret={secret} onSave={save} />
+          <button
+            type="button"
+            onClick={refreshAll}
+            className="flex size-8 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100"
+            aria-label="Refresh"
+          >
+            <RefreshCwIcon
+              className={cn(
+                "size-4",
+                (rosterQuery.isFetching || appsQuery.isFetching) && "animate-spin",
+              )}
+              aria-hidden
+            />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen bg-ink-950">
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-ink-800 lg:block">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      {sidebarOpen && (
+        <div className="fixed inset-0 z-50 flex lg:hidden">
+          <div className="w-64 border-r border-ink-800 shadow-xl">{sidebarContent}</div>
+          <button
+            type="button"
+            aria-label="Close navigation backdrop"
+            className="flex-1 bg-black/40"
+            onClick={() => setSidebarOpen(false)}
+          />
+        </div>
+      )}
+
+      {/* Main workspace */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-ink-800 bg-ink-900/90 px-4 backdrop-blur lg:px-6">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label="Open menu"
+            className="flex size-8 items-center justify-center rounded-md text-ink-400 hover:bg-ink-850 lg:hidden"
+          >
+            <MenuIcon className="size-4" aria-hidden />
+          </button>
+
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-ink-400">Sibita</span>
+            <span className="text-ink-500">/</span>
+            <h1 className="font-semibold text-ink-50">{pageTitle(location.pathname)}</h1>
+          </div>
+
+          <span className="flex-1" />
+
+          <button
+            type="button"
+            onClick={() => setSearchOpen(true)}
+            className="flex h-8 items-center gap-2 rounded-lg border border-ink-700 bg-ink-950/70 px-3 text-xs text-ink-400 transition-colors hover:border-ink-600 hover:text-ink-200 sm:w-56"
+          >
+            <SearchIcon className="size-3.5 shrink-0" aria-hidden />
+            <span className="hidden flex-1 text-left sm:inline">Search…</span>
+            <kbd className="hidden rounded border border-ink-800 bg-ink-900 px-1.5 py-0.5 font-mono text-[10px] text-ink-400 sm:inline">
+              ⌘K
+            </kbd>
+          </button>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-6">
+          <Routes>
+            <Route path="/" element={<Navigate to="/tickets" replace />} />
+            <Route
+              path="/tickets"
+              element={<TicketsPage secret={secret} apps={apps} />}
+            />
+            <Route
+              path="/issues"
+              element={
+                <IssuesPage secret={secret} apps={apps} globalKinds={globalKinds} />
+              }
+            />
+            <Route
+              path="/tickets/new"
+              element={<NewTicketPage apps={apps} onCreated={refreshAll} />}
+            />
+            <Route
+              path="/apps"
+              element={
+                <AppsPage
+                  apps={apps}
+                  globalKinds={globalKinds}
+                  loading={appsQuery.isLoading}
+                  onChanged={refreshAll}
+                />
+              }
+            />
+            <Route
+              path="/apps/new"
+              element={<NewAppPage globalKinds={globalKinds} onCreated={refreshAll} />}
+            />
+            <Route
+              path="/kinds"
+              element={
+                <KindsPage
+                  apps={apps}
+                  globalKinds={globalKinds}
+                  onChanged={refreshAll}
+                />
+              }
+            />
+            <Route
+              path="/kinds/new"
+              element={<NewKindPage apps={apps} onCreated={refreshAll} />}
+            />
+            <Route path="*" element={<Navigate to="/tickets" replace />} />
+          </Routes>
+        </main>
+      </div>
+
+      <GlobalSearch
+        open={searchOpen}
+        onOpenChange={setSearchOpen}
+        apps={apps}
+        globalKinds={globalKinds}
+        tickets={roster}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
+    </div>
+  );
+}
+
+function SidebarLink({
+  to,
+  icon: IconComp,
+  label,
+  count,
+  onClick,
+}: {
+  to: string;
+  icon: typeof InboxIcon;
+  label: string;
+  count?: number;
+  onClick: () => void;
+}) {
+  return (
+    <NavLink
+      to={to}
+      onClick={onClick}
+      className={({ isActive }) =>
+        cn(
+          "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors",
+          isActive
+            ? "bg-signal-500/12 text-signal-300"
+            : "text-ink-300 hover:bg-ink-850 hover:text-ink-100",
+        )
+      }
+    >
+      <IconComp className="size-4 shrink-0" aria-hidden />
+      <span className="flex-1">{label}</span>
+      {count != null && (
+        <span className="font-mono text-[11px] text-ink-400">{count}</span>
+      )}
+    </NavLink>
+  );
+}
+
+function AccessSettingsPopover({
+  secret,
+  onSave,
+}: {
+  secret: string;
+  onSave: (s: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+          aria-label="Access settings"
+        >
+          <SettingsIcon className="size-4 text-ink-400" aria-hidden />
+          Access keys
+        </button>
+      </PopoverTrigger>
+      <PopoverContent>
+        <AccessForm
+          secret={secret}
+          onSave={(s, ingestKey) => {
+            onSave(s);
+            localStorage.setItem("app_ingest_key", ingestKey);
+            setOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function AccessForm({
+  secret,
+  onSave,
+}: {
+  secret: string;
+  onSave: (secret: string, ingestKey: string) => void;
+}) {
+  const [value, setValue] = useState(secret);
+  const [ingestKey, setIngestKey] = useState(
+    () => localStorage.getItem("app_ingest_key") ?? "",
+  );
+
+  return (
+    <>
+      <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-ink-100">
+        <LockIcon className="size-4 text-signal-500" aria-hidden />
+        Access keys
+      </h3>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave(value, ingestKey);
+        }}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="pop-secret">Admin secret</Label>
+          <Input
+            id="pop-secret"
+            type="password"
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            className="font-mono"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="pop-ingest">Ingest key (for testing /ingest)</Label>
+          <Input
+            id="pop-ingest"
+            type="password"
+            value={ingestKey}
+            onChange={(e) => setIngestKey(e.target.value)}
+            className="font-mono"
+          />
+        </div>
+        <Button type="submit" size="sm" className="w-full">
+          Save keys
+        </Button>
+      </form>
+    </>
+  );
+}

@@ -1,0 +1,575 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T01:00:00.000Z",
+  "title": "Design System: Sibita — Signal Desk",
+  "extensions": {
+    "colorMeta": {
+      "ink-950": {
+        "role": "neutral",
+        "displayName": "Night Graphite",
+        "canonical": "oklch(0.18 0.008 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-900": {
+        "role": "neutral",
+        "displayName": "Working Graphite",
+        "canonical": "oklch(0.225 0.009 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-850": {
+        "role": "neutral",
+        "displayName": "Overlay Graphite",
+        "canonical": "oklch(0.255 0.01 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-800": {
+        "role": "neutral",
+        "displayName": "Raised Graphite",
+        "canonical": "oklch(0.285 0.011 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-700": {
+        "role": "neutral",
+        "displayName": "Bound Graphite",
+        "canonical": "oklch(0.345 0.012 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-600": {
+        "role": "neutral",
+        "displayName": "Hairline Graphite",
+        "canonical": "oklch(0.42 0.012 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-500": {
+        "role": "neutral",
+        "displayName": "Off-Lamp Graphite",
+        "canonical": "oklch(0.5 0.011 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-400": {
+        "role": "neutral",
+        "displayName": "Telemetry Ash",
+        "canonical": "oklch(0.66 0.012 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-300": {
+        "role": "neutral",
+        "displayName": "Soft Ash",
+        "canonical": "oklch(0.71 0.012 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-200": {
+        "role": "neutral",
+        "displayName": "Warm Mist",
+        "canonical": "oklch(0.76 0.011 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-100": {
+        "role": "neutral",
+        "displayName": "Bone Ink",
+        "canonical": "oklch(0.91 0.008 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "ink-50": {
+        "role": "neutral",
+        "displayName": "Paper White (Warm)",
+        "canonical": "oklch(0.965 0.005 65)",
+        "tonalRamp": [
+          "oklch(0.18 0.008 65)",
+          "oklch(0.255 0.01 65)",
+          "oklch(0.345 0.012 65)",
+          "oklch(0.5 0.011 65)",
+          "oklch(0.66 0.012 65)",
+          "oklch(0.76 0.011 65)",
+          "oklch(0.91 0.008 65)",
+          "oklch(0.965 0.005 65)"
+        ]
+      },
+      "signal-300": {
+        "role": "primary",
+        "displayName": "Pale Amber",
+        "canonical": "oklch(0.855 0.156 78)",
+        "tonalRamp": [
+          "oklch(0.150 0.062 78)",
+          "oklch(0.260 0.112 78)",
+          "oklch(0.380 0.156 78)",
+          "oklch(0.500 0.156 78)",
+          "oklch(0.620 0.147 78)",
+          "oklch(0.740 0.122 78)",
+          "oklch(0.850 0.070 78)",
+          "oklch(0.950 0.028 78)"
+        ]
+      },
+      "signal-400": {
+        "role": "primary",
+        "displayName": "Beacon Amber",
+        "canonical": "oklch(0.8 0.167 78)",
+        "tonalRamp": [
+          "oklch(0.150 0.067 78)",
+          "oklch(0.260 0.120 78)",
+          "oklch(0.380 0.167 78)",
+          "oklch(0.500 0.167 78)",
+          "oklch(0.620 0.157 78)",
+          "oklch(0.740 0.130 78)",
+          "oklch(0.850 0.075 78)",
+          "oklch(0.950 0.030 78)"
+        ]
+      },
+      "signal-500": {
+        "role": "primary",
+        "displayName": "Signal Amber",
+        "canonical": "oklch(0.735 0.17 75)",
+        "tonalRamp": [
+          "oklch(0.150 0.068 75)",
+          "oklch(0.260 0.122 75)",
+          "oklch(0.380 0.170 75)",
+          "oklch(0.500 0.170 75)",
+          "oklch(0.620 0.160 75)",
+          "oklch(0.740 0.133 75)",
+          "oklch(0.850 0.077 75)",
+          "oklch(0.950 0.031 75)"
+        ]
+      },
+      "signal-600": {
+        "role": "primary",
+        "displayName": "Pressed Amber",
+        "canonical": "oklch(0.665 0.16 70)",
+        "tonalRamp": [
+          "oklch(0.150 0.064 70)",
+          "oklch(0.260 0.115 70)",
+          "oklch(0.380 0.160 70)",
+          "oklch(0.500 0.160 70)",
+          "oklch(0.620 0.150 70)",
+          "oklch(0.740 0.125 70)",
+          "oklch(0.850 0.072 70)",
+          "oklch(0.950 0.029 70)"
+        ]
+      },
+      "alert-400": {
+        "role": "semantic",
+        "displayName": "Warning Coral",
+        "canonical": "oklch(0.702 0.172 25)",
+        "tonalRamp": [
+          "oklch(0.150 0.069 25)",
+          "oklch(0.260 0.124 25)",
+          "oklch(0.380 0.172 25)",
+          "oklch(0.500 0.172 25)",
+          "oklch(0.620 0.162 25)",
+          "oklch(0.740 0.134 25)",
+          "oklch(0.850 0.077 25)",
+          "oklch(0.950 0.031 25)"
+        ]
+      },
+      "alert-500": {
+        "role": "semantic",
+        "displayName": "Alert Red",
+        "canonical": "oklch(0.637 0.197 26)",
+        "tonalRamp": [
+          "oklch(0.150 0.079 26)",
+          "oklch(0.260 0.142 26)",
+          "oklch(0.380 0.197 26)",
+          "oklch(0.500 0.197 26)",
+          "oklch(0.620 0.185 26)",
+          "oklch(0.740 0.154 26)",
+          "oklch(0.850 0.089 26)",
+          "oklch(0.950 0.035 26)"
+        ]
+      },
+      "steady-500": {
+        "role": "semantic",
+        "displayName": "Steady Blue",
+        "canonical": "oklch(0.685 0.169 259)",
+        "tonalRamp": [
+          "oklch(0.150 0.068 259)",
+          "oklch(0.260 0.122 259)",
+          "oklch(0.380 0.169 259)",
+          "oklch(0.500 0.169 259)",
+          "oklch(0.620 0.159 259)",
+          "oklch(0.740 0.132 259)",
+          "oklch(0.850 0.076 259)",
+          "oklch(0.950 0.030 259)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "title": {
+        "displayName": "Title",
+        "purpose": "Access-gate product name; the largest text in the product (20px)."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Top-bar \"Sibita\" brand, stacked over the mono \"signal desk\" sub-label."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Dialog and alert-dialog titles (18px, 700, ink-50)."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Ticket messages, dialog descriptions, input values, and ordinary UI copy (14px, 400)."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Button labels, rail items, app chips, and select values (14px or 12px small, 500)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Field labels, badges, and status segment labels (12px, 600, 0.025em)."
+      },
+      "mono": {
+        "displayName": "Mono Telemetry",
+        "purpose": "Ticket ids, timestamps, counts, app-slug badges, and key fields in IBM Plex Mono."
+      },
+      "mono-label": {
+        "displayName": "Mono Micro-Label",
+        "purpose": "The two uppercase 10px micro-labels: wordmark sub-label and rail \"APPS\" heading."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay-lift",
+        "value": "0 25px 50px -12px rgb(0 0 0 / 0.5)",
+        "purpose": "Dialogs, alert dialogs, and the access popover (shadow-2xl shadow-black/50)."
+      },
+      {
+        "name": "menu-lift",
+        "value": "0 10px 15px -3px rgb(0 0 0 / 0.4), 0 4px 6px -4px rgb(0 0 0 / 0.4)",
+        "purpose": "Select menu content (shadow-lg shadow-black/40)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "signal-sweep",
+        "value": "signal-sweep 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards",
+        "purpose": "One-shot amber inset wash on ticket rows created within the last 20 seconds."
+      },
+      {
+        "name": "lamp-pulse",
+        "value": "lamp-pulse 1.1s cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "One-shot expanding amber ring on a rail lamp when its open count changes."
+      },
+      {
+        "name": "ease-signal",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Easing shared by both authored signal animations."
+      },
+      {
+        "name": "ease-default",
+        "value": "cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Tailwind default easing for 150ms transition-colors state changes."
+      },
+      {
+        "name": "loading-pulse",
+        "value": "pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        "purpose": "Loading skeleton rows (animate-pulse), a state indicator rather than a signal."
+      },
+      {
+        "name": "refresh-spin",
+        "value": "spin 1s linear infinite",
+        "purpose": "Refresh icon while a fetch is in flight (animate-spin)."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important",
+        "purpose": "prefers-reduced-motion: reduce suppresses every animation and transition globally."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "640px"
+      },
+      {
+        "name": "lg",
+        "value": "1024px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single amber action on the desk: New ticket, Create ticket, Save changes, Unlock board, Save keys.",
+      "html": "<button class=\"ds-btn-primary\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"M12 5v14\"/></svg>New ticket</button>",
+      "css": ".ds-btn-primary {\n  display: inline-flex; align-items: center; justify-content: center; gap: 8px;\n  height: 36px; padding: 0 16px; border: none; border-radius: 6px;\n  background: var(--color-signal-500, oklch(0.735 0.17 75));\n  color: var(--color-ink-950, oklch(0.18 0.008 65));\n  font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.875rem; font-weight: 500; line-height: 1.4286;\n  white-space: nowrap; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-btn-primary:hover { background: var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-btn-primary:active { background: var(--color-signal-600, oklch(0.665 0.16 70)); }\n.ds-btn-primary:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-btn-primary:disabled { background: var(--color-ink-800, oklch(0.285 0.011 65)); color: var(--color-ink-400, oklch(0.66 0.012 65)); cursor: not-allowed; }\n.ds-btn-primary .ds-ic { width: 16px; height: 16px; flex-shrink: 0; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Quiet row action (Edit); transparent at rest, ink tone on hover, 12px label.",
+      "html": "<button class=\"ds-btn-ghost\" type=\"button\"><svg class=\"ds-ic\" viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg>Edit</button>",
+      "css": ".ds-btn-ghost {\n  display: inline-flex; align-items: center; justify-content: center; gap: 6px;\n  height: 32px; padding: 0 12px; border: none; border-radius: 6px; background: transparent;\n  color: var(--color-ink-200, oklch(0.76 0.011 65));\n  font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; line-height: 1.3333;\n  white-space: nowrap; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-btn-ghost:hover { background: var(--color-ink-800, oklch(0.285 0.011 65)); color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-btn-ghost:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-btn-ghost:disabled { opacity: 0.5; pointer-events: none; }\n.ds-btn-ghost .ds-ic { width: 14px; height: 14px; flex-shrink: 0; }"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-destructive",
+      "description": "Alert-red confirm action, used only inside the delete confirmation dialog.",
+      "html": "<button class=\"ds-btn-destructive\" type=\"button\">Delete ticket</button>",
+      "css": ".ds-btn-destructive {\n  display: inline-flex; align-items: center; justify-content: center; gap: 8px;\n  height: 36px; padding: 0 16px; border: none; border-radius: 6px;\n  background: var(--color-alert-500, oklch(0.637 0.197 26));\n  color: var(--color-ink-950, oklch(0.18 0.008 65));\n  font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.875rem; font-weight: 600; line-height: 1.4286;\n  white-space: nowrap; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-btn-destructive:hover { background: var(--color-alert-400, oklch(0.702 0.172 25)); }\n.ds-btn-destructive:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }"
+    },
+    {
+      "name": "Search Input",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "Toolbar search field: ink-900 recess, hairline ink-600 border, amber focus ring at 30%.",
+      "html": "<div class=\"ds-search\">\n  <svg class=\"ds-search-icon\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg>\n  <input class=\"ds-search-input\" type=\"search\" placeholder=\"Search name, email, message…\" aria-label=\"Search tickets\">\n</div>",
+      "css": ".ds-search { position: relative; width: 256px; max-width: 100%; font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); }\n.ds-search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 16px; height: 16px; color: var(--color-ink-400, oklch(0.66 0.012 65)); pointer-events: none; }\n.ds-search-input {\n  box-sizing: border-box; display: block; height: 36px; width: 100%; padding: 0 12px 0 32px;\n  border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); border-radius: 6px;\n  background: var(--color-ink-900, oklch(0.225 0.009 65)); color: var(--color-ink-50, oklch(0.965 0.005 65));\n  font-family: inherit; font-size: 0.875rem; line-height: 1.4286; outline: none;\n  transition: border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-search-input::placeholder { color: var(--color-ink-400, oklch(0.66 0.012 65)); }\n.ds-search-input:focus-visible { border-color: var(--color-signal-500, oklch(0.735 0.17 75)); outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-signal-500, oklch(0.735 0.17 75)) 30%, transparent); }"
+    },
+    {
+      "name": "Status Segmented Control",
+      "kind": "nav",
+      "refersTo": "status-segment",
+      "description": "Toolbar status filter: 36px ink shell holding 32px segments; the selected segment is filled amber.",
+      "html": "<div class=\"ds-segmented\" role=\"group\" aria-label=\"Filter by status\">\n  <button class=\"ds-segmented-btn\" type=\"button\" aria-pressed=\"true\">All</button>\n  <button class=\"ds-segmented-btn\" type=\"button\" aria-pressed=\"false\">New</button>\n  <button class=\"ds-segmented-btn\" type=\"button\" aria-pressed=\"false\">In Progress</button>\n  <button class=\"ds-segmented-btn\" type=\"button\" aria-pressed=\"false\">Done</button>\n</div>",
+      "css": ".ds-segmented {\n  display: inline-flex; align-items: center; gap: 0; height: 36px; padding: 2px; box-sizing: border-box;\n  border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); border-radius: 6px;\n  background: var(--color-ink-900, oklch(0.225 0.009 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif);\n}\n.ds-segmented-btn {\n  height: 32px; padding: 0 12px; border: none; border-radius: 4px; background: transparent;\n  color: var(--color-ink-300, oklch(0.71 0.012 65));\n  font-family: inherit; font-size: 0.75rem; font-weight: 500; line-height: 1.3333;\n  cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-segmented-btn:hover { background: var(--color-ink-800, oklch(0.285 0.011 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); }\n.ds-segmented-btn[aria-pressed=\"true\"] { background: var(--color-signal-500, oklch(0.735 0.17 75)); color: var(--color-ink-950, oklch(0.18 0.008 65)); }\n.ds-segmented-btn[aria-pressed=\"true\"]:hover { background: var(--color-signal-500, oklch(0.735 0.17 75)); color: var(--color-ink-950, oklch(0.18 0.008 65)); }\n.ds-segmented-btn:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }"
+    },
+    {
+      "name": "Signal Rail Item",
+      "kind": "nav",
+      "refersTo": "rail-item",
+      "description": "Left-rail app scope row: 8px lamp, app name, mono open/total count; active row fills ink-800.",
+      "html": "<nav class=\"ds-rail\" aria-label=\"Apps\">\n  <button class=\"ds-rail-item ds-rail-item-active\" type=\"button\" aria-pressed=\"true\">\n    <span class=\"ds-rail-lamp\" aria-hidden=\"true\"></span>\n    <span class=\"ds-rail-name\">All apps</span>\n    <span class=\"ds-rail-count\">7/9</span>\n  </button>\n  <button class=\"ds-rail-item\" type=\"button\" aria-pressed=\"false\">\n    <span class=\"ds-rail-lamp\" aria-hidden=\"true\"></span>\n    <span class=\"ds-rail-name\">FitTrack</span>\n    <span class=\"ds-rail-count\">4/6</span>\n  </button>\n  <button class=\"ds-rail-item\" type=\"button\" aria-pressed=\"false\">\n    <span class=\"ds-rail-lamp ds-rail-lamp-off\" aria-hidden=\"true\"></span>\n    <span class=\"ds-rail-name\">MealLoop</span>\n    <span class=\"ds-rail-count\">0/3</span>\n  </button>\n</nav>",
+      "css": ".ds-rail { display: flex; flex-direction: column; gap: 2px; width: 208px; font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); }\n.ds-rail-item {\n  display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: none; border-radius: 6px;\n  background: transparent; color: var(--color-ink-300, oklch(0.71 0.012 65));\n  font-family: inherit; font-size: 0.875rem; line-height: 1.4286; text-align: left; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-rail-item:hover { background: var(--color-ink-850, oklch(0.255 0.01 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); }\n.ds-rail-item-active, .ds-rail-item-active:hover { background: var(--color-ink-800, oklch(0.285 0.011 65)); color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-rail-item:focus-visible { outline: 2px solid var(--color-signal-400, oklch(0.8 0.167 78)); outline-offset: 2px; }\n.ds-rail-name { flex: 1; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.ds-rail-count { font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 0.75rem; line-height: 1.3333; color: var(--color-ink-400, oklch(0.66 0.012 65)); }\n.ds-rail-lamp {\n  width: 8px; height: 8px; flex-shrink: 0; border-radius: 9999px; background: var(--color-signal-400, oklch(0.8 0.167 78));\n  animation: ds-lamp-pulse 1.1s cubic-bezier(0.16, 1, 0.3, 1) 1;\n}\n.ds-rail-lamp-off { background: var(--color-ink-500, oklch(0.5 0.011 65)); animation: none; }\n@keyframes ds-lamp-pulse {\n  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-signal-400, oklch(0.8 0.167 78)) 70%, transparent); }\n  70%, 100% { box-shadow: 0 0 0 9px transparent; }\n}\n@media (prefers-reduced-motion: reduce) { .ds-rail-lamp { animation: none; } }"
+    },
+    {
+      "name": "Ticket Row",
+      "kind": "card",
+      "refersTo": "ticket-row",
+      "description": "Dense full-width ticket strip: metadata line, message, status/priority selects, timestamp, Edit and Delete; fresh rows play the amber sweep.",
+      "html": "<div class=\"ds-ticket-row ds-ticket-row-fresh\">\n  <div class=\"ds-ticket-meta\">\n    <span class=\"ds-ticket-id\">1003</span>\n    <span class=\"ds-lamp ds-lamp-high\" title=\"High\" aria-label=\"Priority: High\"></span>\n    <span class=\"ds-badge ds-badge-outline ds-badge-app\">MealLoop</span>\n    <span class=\"ds-badge\">Bug</span>\n    <span class=\"ds-ticket-name\">Diego Alvarez</span>\n    <span class=\"ds-ticket-email\">diego.alvarez@example.com</span>\n  </div>\n  <p class=\"ds-ticket-message\">Recipe import gets stuck on “Importing…” when the URL is from a blog with a paywall.</p>\n  <div class=\"ds-ticket-actions\">\n    <button class=\"ds-row-select ds-row-select-status\" type=\"button\">New<svg class=\"ds-row-chevron\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg></button>\n    <button class=\"ds-row-select ds-row-select-priority\" type=\"button\">High<svg class=\"ds-row-chevron\" viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 9 6 6 6-6\"/></svg></button>\n    <span class=\"ds-row-spacer\"></span>\n    <span class=\"ds-ticket-time\">Dec 25, 23:32</span>\n    <button class=\"ds-ticket-action\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\"/><path d=\"m15 5 4 4\"/></svg>Edit</button>\n    <button class=\"ds-ticket-action ds-ticket-action-danger\" type=\"button\"><svg viewBox=\"0 0 24 24\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 6h18\"/><path d=\"M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6\"/><path d=\"M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2\"/><line x1=\"10\" x2=\"10\" y1=\"11\" y2=\"17\"/><line x1=\"14\" x2=\"14\" y1=\"11\" y2=\"17\"/></svg>Delete</button>\n  </div>\n</div>",
+      "css": ".ds-ticket-row {\n  box-sizing: border-box; width: 100%; padding: 12px 16px; border-radius: 8px;\n  border: 1px solid var(--color-ink-800, oklch(0.285 0.011 65)); background: var(--color-ink-900, oklch(0.225 0.009 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif);\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-ticket-row-fresh { animation: ds-signal-sweep 1.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }\n@keyframes ds-signal-sweep {\n  from { box-shadow: inset 0 0 0 100px color-mix(in oklab, var(--color-signal-500, oklch(0.735 0.17 75)) 20%, transparent); }\n  to { box-shadow: inset 0 0 0 100px transparent; }\n}\n.ds-ticket-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }\n.ds-ticket-id { font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 0.75rem; line-height: 1.3333; color: var(--color-ink-400, oklch(0.66 0.012 65)); }\n.ds-lamp { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 9999px; }\n.ds-lamp-high { background: var(--color-alert-500, oklch(0.637 0.197 26)); }\n.ds-lamp-normal { background: var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-lamp-low { background: var(--color-steady-500, oklch(0.685 0.169 259)); }\n.ds-lamp-off { background: var(--color-ink-500, oklch(0.5 0.011 65)); }\n.ds-badge { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px; background: var(--color-ink-700, oklch(0.345 0.012 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); font-size: 0.75rem; line-height: 1.3333; font-weight: 600; letter-spacing: 0.025em; }\n.ds-badge-outline { background: transparent; border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); color: var(--color-ink-300, oklch(0.71 0.012 65)); }\n.ds-badge-app { font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 11px; font-weight: 400; letter-spacing: 0; }\n.ds-ticket-name { font-size: 0.875rem; font-weight: 500; color: var(--color-ink-100, oklch(0.91 0.008 65)); }\n.ds-ticket-email { font-size: 0.75rem; color: var(--color-ink-400, oklch(0.66 0.012 65)); overflow: hidden; text-overflow: ellipsis; }\n.ds-ticket-message { margin: 6px 0 0; max-width: 48rem; font-size: 0.875rem; line-height: 1.625; color: var(--color-ink-300, oklch(0.71 0.012 65)); }\n.ds-ticket-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }\n.ds-row-select {\n  display: flex; align-items: center; justify-content: space-between; gap: 8px; box-sizing: border-box;\n  height: 36px; padding: 0 12px; border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); border-radius: 6px; background: var(--color-ink-900, oklch(0.225 0.009 65)); color: var(--color-ink-100, oklch(0.91 0.008 65));\n  font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; line-height: 1.3333; font-weight: 400; cursor: pointer; outline: none;\n  transition: border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-row-select-status { width: 152px; }\n.ds-row-select-priority { width: 136px; }\n.ds-row-select:focus-visible { border-color: var(--color-signal-500, oklch(0.735 0.17 75)); box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-signal-500, oklch(0.735 0.17 75)) 30%, transparent); }\n.ds-row-chevron { width: 16px; height: 16px; color: var(--color-ink-400, oklch(0.66 0.012 65)); flex-shrink: 0; }\n@media (min-width: 640px) { .ds-row-select { height: 28px; } }\n.ds-row-spacer { flex: 1; }\n.ds-ticket-time { font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 11px; color: var(--color-ink-400, oklch(0.66 0.012 65)); }\n.ds-ticket-action {\n  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: none; border-radius: 6px;\n  background: transparent; color: var(--color-ink-200, oklch(0.76 0.011 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; line-height: 1.3333; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-ticket-action:hover { background: var(--color-ink-800, oklch(0.285 0.011 65)); color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-ticket-action:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-ticket-action-danger { color: var(--color-alert-400, oklch(0.702 0.172 25)); }\n.ds-ticket-action-danger:hover { background: color-mix(in oklab, var(--color-alert-500, oklch(0.637 0.197 26)) 10%, transparent); color: var(--color-alert-400, oklch(0.702 0.172 25)); }\n@media (max-width: 639px) { .ds-ticket-action { height: 36px; } }\n@media (prefers-reduced-motion: reduce) { .ds-ticket-row-fresh { animation: none; } }"
+    },
+    {
+      "name": "Ticket Badges & Priority Lamp",
+      "kind": "chip",
+      "refersTo": "badge-default",
+      "description": "Squared 4px badges (filled kind tag, outline mono app badge) and 8px severity lamps for high, normal, low, and unknown priority.",
+      "html": "<div class=\"ds-badge-row\">\n  <span class=\"ds-badge\">Bug</span>\n  <span class=\"ds-badge ds-badge-outline ds-badge-app\">MealLoop</span>\n  <span class=\"ds-lamp ds-lamp-high\" title=\"Priority: High\" aria-label=\"Priority: High\"></span>\n  <span class=\"ds-lamp ds-lamp-normal\" title=\"Priority: Normal\" aria-label=\"Priority: Normal\"></span>\n  <span class=\"ds-lamp ds-lamp-low\" title=\"Priority: Low\" aria-label=\"Priority: Low\"></span>\n  <span class=\"ds-lamp ds-lamp-off\" title=\"Priority: Unknown\" aria-label=\"Priority: Unknown\"></span>\n</div>",
+      "css": ".ds-badge-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); }\n.ds-badge { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px; background: var(--color-ink-700, oklch(0.345 0.012 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); font-size: 0.75rem; line-height: 1.3333; font-weight: 600; letter-spacing: 0.025em; }\n.ds-badge-outline { background: transparent; border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); color: var(--color-ink-300, oklch(0.71 0.012 65)); }\n.ds-badge-app { font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 11px; font-weight: 400; letter-spacing: 0; }\n.ds-lamp { display: inline-block; width: 8px; height: 8px; flex-shrink: 0; border-radius: 9999px; }\n.ds-lamp-high { background: var(--color-alert-500, oklch(0.637 0.197 26)); }\n.ds-lamp-normal { background: var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-lamp-low { background: var(--color-steady-500, oklch(0.685 0.169 259)); }\n.ds-lamp-off { background: var(--color-ink-500, oklch(0.5 0.011 65)); }"
+    },
+    {
+      "name": "Dialog",
+      "kind": "custom",
+      "refersTo": "dialog",
+      "description": "Centered edit/create dialog over an ink-950/70 scrim with 2px blur: 12px radius, ink-850 fill, ink-700 hairline, Overlay Lift shadow.",
+      "html": "<div class=\"ds-dialog-stage\">\n  <div class=\"ds-dialog-overlay\"></div>\n  <div class=\"ds-dialog\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"ds-dialog-title\">\n    <button class=\"ds-dialog-close\" type=\"button\" aria-label=\"Close\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M18 6 6 18\"/><path d=\"m6 6 12 12\"/></svg></button>\n    <div class=\"ds-dialog-header\">\n      <h2 class=\"ds-dialog-title\" id=\"ds-dialog-title\">Edit ticket #1003</h2>\n      <p class=\"ds-dialog-desc\">Bug · MealLoop</p>\n    </div>\n    <div class=\"ds-dialog-footer\">\n      <button class=\"ds-dialog-btn-outline\" type=\"button\">Cancel</button>\n      <button class=\"ds-dialog-btn-primary\" type=\"button\">Save changes</button>\n    </div>\n  </div>\n</div>",
+      "css": ".ds-dialog-stage {\n  box-sizing: border-box; position: relative; display: flex; align-items: center; justify-content: center;\n  min-height: 320px; padding: 24px; border-radius: 12px; background: var(--color-ink-950, oklch(0.18 0.008 65)); overflow: hidden; font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif);\n}\n.ds-dialog-overlay { position: absolute; inset: 0; background: color-mix(in oklab, var(--color-ink-950, oklch(0.18 0.008 65)) 70%, transparent); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }\n.ds-dialog {\n  box-sizing: border-box; position: relative; z-index: 1; width: min(100%, 32rem); max-height: calc(100dvh - 2rem);\n  overflow-y: auto; overscroll-behavior: contain; padding: 24px; border-radius: 12px;\n  border: 1px solid var(--color-ink-700, oklch(0.345 0.012 65)); background: var(--color-ink-850, oklch(0.255 0.01 65)); color: var(--color-ink-50, oklch(0.965 0.005 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif);\n  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.5);\n}\n.ds-dialog-close {\n  position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; justify-content: center;\n  width: 24px; height: 24px; padding: 0; border: none; border-radius: 4px; background: transparent; color: var(--color-ink-400, oklch(0.66 0.012 65));\n  cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-dialog-close:hover { background: var(--color-ink-700, oklch(0.345 0.012 65)); color: var(--color-ink-100, oklch(0.91 0.008 65)); }\n.ds-dialog-close:focus-visible { box-shadow: 0 0 0 2px var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-dialog-close svg { width: 16px; height: 16px; }\n.ds-dialog-header { margin-bottom: 16px; }\n.ds-dialog-title { margin: 0; font-size: 1.125rem; font-weight: 700; line-height: 1.5556; letter-spacing: 0; color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-dialog-desc { margin: 6px 0 0; font-size: 0.875rem; line-height: 1.4286; color: var(--color-ink-300, oklch(0.71 0.012 65)); }\n.ds-dialog-footer { display: flex; justify-content: flex-end; gap: 8px; }\n.ds-dialog-btn-outline, .ds-dialog-btn-primary {\n  display: inline-flex; align-items: center; justify-content: center; height: 36px; padding: 0 16px; border-radius: 6px;\n  font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.875rem; font-weight: 500; line-height: 1.4286; white-space: nowrap; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-dialog-btn-outline { border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); background: transparent; color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-dialog-btn-outline:hover { background: var(--color-ink-800, oklch(0.285 0.011 65)); }\n.ds-dialog-btn-primary { border: none; background: var(--color-signal-500, oklch(0.735 0.17 75)); color: var(--color-ink-950, oklch(0.18 0.008 65)); }\n.ds-dialog-btn-primary:hover { background: var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-dialog-btn-primary:active { background: var(--color-signal-600, oklch(0.665 0.16 70)); }\n.ds-dialog-btn-outline:focus-visible, .ds-dialog-btn-primary:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-dialog-btn-outline:disabled { opacity: 0.5; }"
+    },
+    {
+      "name": "Access Popover",
+      "kind": "custom",
+      "refersTo": "popover",
+      "description": "Access-keys popover anchored under the settings button: 320px, 8px radius, ink-850 fill, mono password fields, small amber Save keys button.",
+      "html": "<div class=\"ds-popover-stage\">\n  <div class=\"ds-popover\" role=\"dialog\" aria-label=\"Access keys\">\n    <h3 class=\"ds-pop-title\">\n      <svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect width=\"18\" height=\"11\" x=\"3\" y=\"11\" rx=\"2\" ry=\"2\"/><path d=\"M7 11V7a5 5 0 0 1 10 0v4\"/></svg>\n      Access keys\n    </h3>\n    <div class=\"ds-pop-field\">\n      <label class=\"ds-pop-label\" for=\"ds-pop-secret\">Admin secret</label>\n      <input class=\"ds-pop-input\" id=\"ds-pop-secret\" type=\"password\" placeholder=\"ADMIN_SECRET\" autocomplete=\"off\">\n    </div>\n    <div class=\"ds-pop-field\">\n      <label class=\"ds-pop-label\" for=\"ds-pop-ingest\">Ingest key (for testing /ingest)</label>\n      <input class=\"ds-pop-input\" id=\"ds-pop-ingest\" type=\"password\" placeholder=\"APP_INGEST_KEY\" autocomplete=\"off\">\n    </div>\n    <button class=\"ds-pop-save\" type=\"button\">Save keys</button>\n  </div>\n</div>",
+      "css": ".ds-popover-stage { box-sizing: border-box; display: flex; justify-content: flex-end; padding: 20px; border-radius: 12px; background: var(--color-ink-950, oklch(0.18 0.008 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); }\n.ds-popover {\n  box-sizing: border-box; width: 320px; max-width: 100%; padding: 16px; border-radius: 8px;\n  border: 1px solid var(--color-ink-700, oklch(0.345 0.012 65)); background: var(--color-ink-850, oklch(0.255 0.01 65)); color: var(--color-ink-50, oklch(0.965 0.005 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif);\n  box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.5);\n}\n.ds-pop-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 0.875rem; font-weight: 600; line-height: 1.4286; color: var(--color-ink-50, oklch(0.965 0.005 65)); }\n.ds-pop-title svg { width: 16px; height: 16px; color: var(--color-signal-400, oklch(0.8 0.167 78)); flex-shrink: 0; }\n.ds-pop-field { margin-bottom: 16px; }\n.ds-pop-label { display: block; margin-bottom: 6px; font-size: 0.75rem; font-weight: 600; line-height: 1.3333; letter-spacing: 0.025em; color: var(--color-ink-300, oklch(0.71 0.012 65)); }\n.ds-pop-input {\n  box-sizing: border-box; display: block; width: 100%; height: 36px; padding: 0 12px; border-radius: 6px;\n  border: 1px solid var(--color-ink-600, oklch(0.42 0.012 65)); background: var(--color-ink-900, oklch(0.225 0.009 65)); color: var(--color-ink-50, oklch(0.965 0.005 65));\n  font-family: var(--font-mono, \"IBM Plex Mono\", ui-monospace, \"SF Mono\", monospace); font-size: 0.875rem; line-height: 1.4286; outline: none;\n  transition: border-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-pop-input::placeholder { color: var(--color-ink-400, oklch(0.66 0.012 65)); }\n.ds-pop-input:focus-visible { border-color: var(--color-signal-500, oklch(0.735 0.17 75)); outline: none; box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-signal-500, oklch(0.735 0.17 75)) 30%, transparent); }\n.ds-pop-save {\n  display: inline-flex; align-items: center; justify-content: center; width: 100%; height: 32px; padding: 0 12px; border: none; border-radius: 6px;\n  background: var(--color-signal-500, oklch(0.735 0.17 75)); color: var(--color-ink-950, oklch(0.18 0.008 65)); font-family: var(--font-sans, \"Archivo\", ui-sans-serif, system-ui, sans-serif); font-size: 0.75rem; font-weight: 500; line-height: 1.3333; cursor: pointer; outline: none;\n  transition: background-color 0.15s cubic-bezier(0.4, 0, 0.2, 1), color 0.15s cubic-bezier(0.4, 0, 0.2, 1);\n}\n.ds-pop-save:hover { background: var(--color-signal-400, oklch(0.8 0.167 78)); }\n.ds-pop-save:active { background: var(--color-signal-600, oklch(0.665 0.16 70)); }\n.ds-pop-save:focus-visible { box-shadow: 0 0 0 2px var(--color-ink-950, oklch(0.18 0.008 65)), 0 0 0 4px var(--color-signal-400, oklch(0.8 0.167 78)); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Warm Graphite Signal Desk",
+    "overview": "Sibita's board is a warm graphite signal desk: a radio operator's instrument surface where waitlist signups, bugs, and feedback arrive as live signals to be scoped, sorted, and cleared. The ground is never pure black — every neutral is cut from a single warm hue-65 ink ramp (ink-950 at the bottom, ink-50 at the top) — and one high-visibility amber (signal-500) carries the only interactive accent. Priority is read at a glance from three small severity lamps: red (alert-500) for high, amber (signal-400) for normal, and blue (steady-500) for low.\n\nDensity and precision set the tone. Archivo, self-hosted as a variable face (100–900), sets every human word, heading, field, and button; self-hosted IBM Plex Mono (400/700) is limited to telemetry — ticket ids, timestamps, counts, secret keys, app-slug badges, and two 10px uppercase micro-labels. Hierarchy is carried by weight and ink tone rather than size: nothing on the board is larger than 1.25rem (20px), the access-gate wordmark. Rows are a single dense vertical stack of 8px-radius ink panels separated by 1px hairline borders and 10px gaps — never a card grid.\n\nMotion is deliberately scarce: one authored pair, both one-shot and both suppressed under prefers-reduced-motion — an amber inset sweep across freshly arrived rows (1.6s, applied to rows created within the last 20 seconds) and a single expanding ring on a rail lamp when its open count changes (1.1s). Browser surfaces are themed from the same palette: amber text selection, amber caret, a 2px amber :focus-visible outline, and a thin graphite scrollbar. The product has no logo, imagery, or illustration system; the only brand marks are the 20px amber broadcast icon in the header and the matching broadcast favicon.",
+    "keyCharacteristics": [
+      "Warm graphite ink ground (ink-950), never pure black; every neutral sits on hue 65.",
+      "One signal-amber accent (signal-500); red and blue exist only as severity and danger signals.",
+      "Archivo variable (100–900) for UI and copy, IBM Plex Mono (400/700) for telemetry; type tops out at 1.25rem (20px).",
+      "Single-column stack of dense ticket rows: 8px radius, 1px hairline border, 10px gap.",
+      "Layered-ink depth with 1px hairline borders; shadows appear only on floating overlays.",
+      "Two one-shot authored animations only: fresh-row amber sweep (1.6s) and rail lamp ring pulse (1.1s); both reduced-motion suppressed.",
+      "Themed browser surfaces: amber selection, caret, and focus ring; thin graphite scrollbar."
+    ],
+    "rules": [
+      {
+        "name": "The One Accent Rule",
+        "body": "Amber is the only accent in the system. Primary buttons, active status segments, selected chips, focus rings, caret, selection, the primary header and lock icons, the access-gate key tile, the broadcast favicon, rail lamps, and the normal-priority lamp all ride the signal ramp; no second brand or decorative hue is introduced. Red and blue exist solely as severity and danger signals.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warm Graphite Rule",
+        "body": "Every neutral sits on the hue-65 ink ramp. There is no pure black and no cool or neutral gray surface: the page ground is ink-950, modal scrims tint ink-950 at 70% rather than black, and text color starts at ink-400 and goes lighter on working surfaces. ink-500 is a non-text step reserved for off lamps and the fallback priority dot.",
+        "section": "colors"
+      },
+      {
+        "name": "The Severity-Only Rule",
+        "body": "Red and blue never decorate. Alert red marks high priority, destructive confirmation, and failure; steady blue marks low priority. Neither is used for selection, general emphasis, branding, or hover states outside destructive controls.",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Voice Rule",
+        "body": "Archivo carries every human sentence, heading, button, field label, and ticket excerpt. IBM Plex Mono carries only machine or measurement data: ids, timestamps, counts, keys, app-slug badges, and the two uppercase micro-labels. Never set prose, ticket messages, or action button labels in mono.",
+        "section": "typography"
+      },
+      {
+        "name": "The Console Scale Rule",
+        "body": "Type stays inside six sizes: 0.625, 0.6875, 0.75, 0.875, 1.125, and 1.25rem (10 / 11 / 12 / 14 / 18 / 20px). The largest text on the desk is the 20px access-gate name; hierarchy comes from weight (500, 600, 700) and ink tone, not from a display headline.",
+        "section": "typography"
+      },
+      {
+        "name": "The Single-Stack Triage Rule",
+        "body": "Tickets are one full-width vertical list spaced 10px apart. There are no multi-column card grids, masonry layouts, or side-by-side ticket tiles; scanning moves down the list, scoping moves through the rail or chip strip.",
+        "section": "layout"
+      },
+      {
+        "name": "The Rail-Reflects-the-Whole-Desk Rule",
+        "body": "Rail lamps and open/total counts are always computed from the unscoped roster, never the filtered list. Scoping by app or status may empty the board, but it must never rewrite the counts or extinguish lamps in the rail.",
+        "section": "layout"
+      },
+      {
+        "name": "The 64rem Rail Rule",
+        "body": "The left signal rail exists only at 64rem (1024px) and wider. Below that, app scope collapses to the horizontal chip strip above the toolbar; no drawer or overlay rail is substituted.",
+        "section": "layout"
+      },
+      {
+        "name": "The Overlay-Only Shadow Rule",
+        "body": "Shadows mark surfaces detached from the desk plane — dialogs, alert dialogs, popovers, and select menus — and nothing else. Ticket rows, buttons, inputs, chips, and empty-state panels never carry box-shadow; the only non-elevation shadows are the two one-shot signal animations.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Layered-Ink Rule",
+        "body": "Depth is built from four ink planes in order: ground ink-950, working surface ink-900, overlay ink-850, raised/active ink-800. Do not introduce a new surface tone between them; separate adjacent planes with a 1px hairline border rather than a darker fill or a shadow.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Radius Ladder Rule",
+        "body": "Rectangular radii are drawn from four steps only: 4px badges and segments, 6px controls, 8px rows/panels/popovers, 12px dialogs. If a new surface needs rounding, inherit the step of its size class; only the 8px status lamps are fully round.",
+        "section": "shapes"
+      },
+      {
+        "name": "The Hairline Rule",
+        "body": "Every bounded surface declares a single 1px border in ink-600, ink-700, or ink-800 (or a translucent signal/alert tint for state), drawn around the full perimeter. Border width never exceeds 1px.",
+        "section": "shapes"
+      },
+      {
+        "name": "The One-Shot Signal Rule",
+        "body": "Rail lamps and fresh rows animate once per event. Never add looping, breathing, or ambient motion to data rows or lamps; the only looping animations on the desk are the loading skeleton pulse (2s) and the refresh-icon spin while a request is in flight, both state indicators rather than signals.",
+        "section": "components"
+      }
+    ],
+    "dos": [
+      "Do start every surface from ink-950 and build depth with the four ink planes ink-950 → ink-900 → ink-850 → ink-800, separated by 1px hairline borders (The Layered-Ink Rule).",
+      "Do keep signal amber as the only interactive accent and keep red and blue confined to severity, destructive confirmation, and failure signals (The One Accent Rule, The Severity-Only Rule).",
+      "Do keep every neutral on the hue-65 ink ramp and keep text at ink-400 or lighter on ink-900/ink-950 (The Warm Graphite Rule).",
+      "Do set human copy, headings, fields, and buttons in Archivo and reserve IBM Plex Mono for ids, timestamps, counts, keys, app-slug badges, and the two uppercase micro-labels (The Two-Voice Rule).",
+      "Do keep type inside 10–20px and build hierarchy with 500/600/700 weight and ink tone (The Console Scale Rule).",
+      "Do keep ticket rows in one vertical stack spaced 10px apart, each with 8px corners, a 1px ink-800 border, an ink-900 fill, and 16px/12px padding (The Single-Stack Triage Rule).",
+      "Do compute rail lamps and open/total counts from the unscoped roster so scoping never rewrites the rail (The Rail-Reflects-the-Whole-Desk Rule).",
+      "Do use only the two one-shot signal animations: the 1.6s amber sweep on rows created within the last 20 seconds and the 1.1s lamp ring pulse on open-count change, both suppressed under prefers-reduced-motion (The One-Shot Signal Rule).",
+      "Do keep the corner ladder to 4px badges/segments, 6px controls, 8px rows/panels/popovers, and 12px dialogs (The Radius Ladder Rule).",
+      "Do reserve shadows for floating overlays — dialogs, alert dialogs, popovers, and select menus — with the two documented black-alpha values (The Overlay-Only Shadow Rule).",
+      "Do keep the interim ADMIN_SECRET / APP_INGEST_KEY access flow and the access gate working as-is while auth awaits its planned redesign."
+    ],
+    "donts": [
+      "Don't introduce a second accent hue or use alert red or steady blue for selection, general emphasis, hover states, or branding (The Severity-Only Rule).",
+      "Don't use pure black or cool/neutral gray for any surface fill; scrims tint ink-950, never black.",
+      "Don't set text in ink-500; it is a non-text step for the off lamp and fallback priority dot only.",
+      "Don't set prose, ticket messages, or action button labels in IBM Plex Mono, and don't add a type size above 1.25rem (20px) (The Two-Voice Rule, The Console Scale Rule).",
+      "Don't turn ticket rows into a multi-column card grid, add shadows or hover lift to rows/buttons/inputs/chips, or invent a fifth surface tone between the four ink planes (The Single-Stack Triage Rule, The Overlay-Only Shadow Rule).",
+      "Don't add rectangular radii above 12px or turn controls into pills; full circles belong only to the 8px lamps and the 5px scrollbar thumb (The Radius Ladder Rule).",
+      "Don't use border widths above 1px; every bound surface gets a complete 1px outline (The Hairline Rule).",
+      "Don't add ambient or looping motion to data rows or lamps; the loading skeleton pulse and refresh-icon spin are state indicators, not signals (The One-Shot Signal Rule).",
+      "Don't use amber as a panel, header, or row fill, or take its tint above 15% on chips and 20% in the fresh-row sweep (The One Accent Rule).",
+      "Don't fabricate a logo, illustration, or imagery system; none exists yet — the broadcast icon and favicon are the only brand marks.",
+      "Don't use backdrop blur as decorative glass; it belongs only to the sticky top bar (8px) and the modal scrim (2px)."
+    ]
+  }
+}

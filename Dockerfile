@@ -10,12 +10,13 @@ RUN npm run build
 FROM rust:1.85-alpine AS backend-builder
 RUN apk add --no-cache musl-dev
 WORKDIR /app/backend
-COPY backend/Cargo.toml ./
+COPY backend/Cargo.toml backend/Cargo.lock ./
 # Cache dependencies first
-RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release && rm -rf src
+RUN mkdir src && echo "fn main() {}" > src/main.rs && cargo build --release --locked && rm -rf src
 COPY backend/src ./src
+COPY backend/migrations ./migrations
 COPY --from=frontend-builder /app/frontend/dist ./frontend_dist
-RUN touch src/main.rs && cargo build --release
+RUN touch src/main.rs && cargo build --release --locked
 
 # Stage 3: Ultra-minimal Runtime Image (<15 MB)
 FROM gcr.io/distroless/static-debian12
