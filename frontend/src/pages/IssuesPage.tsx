@@ -138,8 +138,8 @@ export function IssuesPage({
       void qc.invalidateQueries({ queryKey: ["tickets"] });
       toast.success("Issue deleted.");
     },
-    onError: () => {
-      toast.error("Delete failed.");
+    onError: (err) => {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
     },
   });
 
@@ -478,8 +478,14 @@ export function IssuesPage({
                         <button
                           type="button"
                           aria-label={`Delete issue #${t.id}`}
+                          disabled={t.status !== "done"}
+                          title={
+                            t.status !== "done"
+                              ? "Mark issue as Done before deleting"
+                              : "Delete issue"
+                          }
                           onClick={() => deleteTicket.mutate(t.id)}
-                          className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400"
+                          className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
                         >
                           <Trash2Icon className="size-3.5" aria-hidden />
                         </button>

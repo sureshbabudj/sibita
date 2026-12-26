@@ -225,7 +225,26 @@ async fn selectable_global_kinds_and_min_one_validation() {
         StatusCode::CONFLICT
     );
 
-    // Delete ticket #1, then clearing global_kind_ids succeeds because local kind remains.
+    // Deleting ticket #1 while it is still `new` -> 409.
+    assert_eq!(
+        send_admin(&app, Method::DELETE, "/api/tickets/1", None)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+
+    // Mark ticket #1 done, then deleting it succeeds -> 204, and clearing global_kind_ids succeeds.
+    assert_eq!(
+        send_admin(
+            &app,
+            Method::PATCH,
+            "/api/tickets/1",
+            Some(json!({ "status": "done" })),
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
     assert_eq!(
         send_admin(&app, Method::DELETE, "/api/tickets/1", None)
             .await
@@ -474,6 +493,26 @@ async fn ingest_crud_rename_and_prune() {
         .unwrap();
     assert_eq!(db::prune_old_tickets(&pool, 30).await.unwrap(), 1);
 
+    // Deleting ticket #1 while `in_progress` -> 409.
+    assert_eq!(
+        send_admin(&app, Method::DELETE, "/api/tickets/1", None)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+
+    // Mark ticket #1 done, then DELETE succeeds -> 204; deleting again -> 404.
+    assert_eq!(
+        send_admin(
+            &app,
+            Method::PATCH,
+            "/api/tickets/1",
+            Some(json!({ "status": "done" })),
+        )
+        .await
+        .status(),
+        StatusCode::OK
+    );
     for expected in [StatusCode::NO_CONTENT, StatusCode::NOT_FOUND] {
         assert_eq!(
             send_admin(&app, Method::DELETE, "/api/tickets/1", None)

@@ -2,7 +2,7 @@ use crate::{
     auth::check_secret,
     db,
     error::AppError,
-    models::{trim_cap, ListParams, Ticket, TicketPriority, UpdatePayload},
+    models::{trim_cap, ListParams, Ticket, TicketPriority, TicketStatus, UpdatePayload},
     AppState,
 };
 use axum::{
@@ -118,13 +118,26 @@ pub async fn delete_ticket(
 ) -> Result<StatusCode, AppError> {
     check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
 
-    let res = sqlx::query("DELETE FROM tickets WHERE id = ?")
+    let mut tx = state.db.begin().await?;
+    let row: Option<(TicketStatus,)> = sqlx::query_as("SELECT status FROM tickets WHERE id = ?")
         .bind(id)
-        .execute(&state.db)
+        .fetch_optional(&mut *tx)
+        .await?;
+    let Some((status,)) = row else {
+        return Err(AppError::NotFound);
+    };
+
+    if status != TicketStatus::Done {
+        return Err(AppError::Conflict(
+            "cannot delete ticket unless its status is done",
+        ));
+    }
+
+    sqlx::query("DELETE FROM tickets WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
         .await?;
 
-    if res.rows_affected() == 0 {
-        return Err(AppError::NotFound);
-    }
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

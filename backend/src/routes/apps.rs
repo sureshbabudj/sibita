@@ -201,13 +201,44 @@ pub async fn delete_app(
 ) -> Result<StatusCode, AppError> {
     check_secret(&headers, "x-admin-secret", &state.admin_secret)?;
 
-    let res = sqlx::query("DELETE FROM apps WHERE id = ?")
+    let mut tx = state.db.begin().await?;
+    let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM apps WHERE id = ?")
         .bind(id)
-        .execute(&state.db)
+        .fetch_optional(&mut *tx)
         .await?;
-
-    if res.rows_affected() == 0 {
+    if exists.is_none() {
         return Err(AppError::NotFound);
     }
+
+    let has_ticket: Option<(i64,)> =
+        sqlx::query_as("SELECT id FROM tickets WHERE app_id = ? LIMIT 1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if has_ticket.is_some() {
+        return Err(AppError::Conflict("cannot delete app while tickets exist"));
+    }
+
+    sqlx::query("DELETE FROM apps WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+
+    let has_ticket: Option<(i64,)> = sqlx::query_as("SELECT id FROM tickets WHERE app_id = ? LIMIT 1")
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if has_ticket.is_some() {
+        return Err(AppError::Conflict("cannot delete app while tickets exist"));
+    }
+
+    sqlx::query("DELETE FROM apps WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

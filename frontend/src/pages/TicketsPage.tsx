@@ -110,9 +110,9 @@ export function TicketsPage({
       );
       return { snap };
     },
-    onError: (_err, _v, ctx) => {
+    onError: (err, _v, ctx) => {
       ctx?.snap.forEach(([key, data]) => qc.setQueryData(key, data));
-      toast.error("Delete failed — ticket restored.");
+      toast.error(err instanceof ApiError ? err.message : "Delete failed — ticket restored.");
     },
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["tickets"] });
@@ -299,8 +299,14 @@ function KanbanCard({
           <button
             type="button"
             aria-label={`Delete issue #${ticket.id}`}
+            disabled={ticket.status !== "done"}
+            title={
+              ticket.status !== "done"
+                ? "Mark issue as Done before deleting"
+                : "Delete issue"
+            }
             onClick={() => onDelete(ticket.id)}
-            className="flex size-6 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400"
+            className="flex size-6 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Trash2Icon className="size-3" aria-hidden />
           </button>
