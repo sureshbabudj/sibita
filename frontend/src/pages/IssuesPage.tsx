@@ -223,7 +223,7 @@ export function IssuesPage({
             to="/issues"
             role="tab"
             aria-selected="true"
-            className="inline-flex items-center gap-1.5 rounded-md bg-ink-100 px-3 py-1.5 text-xs font-medium text-ink-900"
+            className="inline-flex items-center gap-1.5 rounded-md bg-signal-500 px-3 py-1.5 text-xs font-medium text-ink-900"
           >
             <ListIcon className="size-3.5" aria-hidden />
             All Issues
@@ -459,7 +459,7 @@ export function IssuesPage({
                         >
                           <SelectTrigger
                             aria-label={`Status for #${t.id}`}
-                            className="h-7 w-32 text-xs"
+                            className="h-7 w-auto min-w-[9.5rem] text-xs"
                           >
                             <SelectValue />
                           </SelectTrigger>
@@ -482,7 +482,7 @@ export function IssuesPage({
                           <SelectTrigger
                             aria-label={`Priority for #${t.id}`}
                             className={cn(
-                              "h-7 w-24 border-0 text-xs font-medium",
+                              "h-7 w-auto min-w-[5.75rem] border-0 text-xs font-medium",
                               t.priority === "high"
                                 ? "bg-alert-soft text-alert-400"
                                 : t.priority === "normal"

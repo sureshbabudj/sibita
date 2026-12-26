@@ -421,7 +421,7 @@ function DeskRoutes() {
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-6">
+        <main className="w-full flex-1 px-4 py-6 lg:px-6">
           <Routes>
             <Route path="/" element={<Navigate to="/tickets" replace />} />
             <Route

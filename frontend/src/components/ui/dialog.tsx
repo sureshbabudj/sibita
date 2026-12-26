@@ -29,7 +29,7 @@ export function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             aria-label="Close"
-            className="absolute right-4 top-4 rounded-[4px] p-1 text-ink-400 transition-colors hover:bg-ink-700 hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400"
+            className="absolute right-4 top-4 rounded-sm p-1 text-ink-400 transition-colors hover:bg-ink-700 hover:text-ink-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-signal-400"
           >
             <XIcon className="size-4" aria-hidden />
           </DialogPrimitive.Close>

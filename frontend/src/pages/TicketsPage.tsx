@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CircleDashedIcon,
   Columns3Icon,
+  FolderIcon,
   ListIcon,
   PencilIcon,
   PlusIcon,
@@ -11,7 +11,6 @@ import {
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { TicketEditDialog } from "@/components/TicketEditDialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -40,10 +39,17 @@ export function TicketsPage({
   projects: ProjectRecord[];
 }) {
   const qc = useQueryClient();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const projectParam = params.get("project_id");
   const activeProjectId = projectParam ? Number(projectParam) : null;
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+
+  const setProjectFilter = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value === "all") next.delete("project_id");
+    else next.set("project_id", value);
+    setParams(next);
+  };
 
   const [editing, setEditing] = useState<Ticket | null>(null);
 
@@ -157,7 +163,7 @@ export function TicketsPage({
               to={activeProjectId ? `/tickets?project_id=${activeProjectId}` : "/tickets"}
               role="tab"
               aria-selected="true"
-              className="inline-flex items-center gap-1.5 rounded-md bg-ink-100 px-3 py-1.5 text-xs font-medium text-ink-900"
+              className="inline-flex items-center gap-1.5 rounded-md bg-signal-300 px-3 py-1.5 text-xs font-medium text-ink-900"
             >
               <Columns3Icon className="size-3.5" aria-hidden />
               Board
@@ -172,11 +178,25 @@ export function TicketsPage({
               All Issues
             </Link>
           </div>
-          {activeProject && (
-            <Badge variant="primary" className="ml-1">
-              {activeProject.name}
-            </Badge>
-          )}
+          <Select
+            value={activeProjectId ? String(activeProjectId) : "all"}
+            onValueChange={setProjectFilter}
+          >
+            <SelectTrigger
+              aria-label="Filter board by project"
+              className="h-8 w-auto min-w-44 text-xs"
+            >
+              <SelectValue placeholder="All projects" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All projects</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={String(p.id)}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
 
         <Button asChild size="sm" className="gap-1.5">
@@ -194,8 +214,8 @@ export function TicketsPage({
       </div>
 
       {ticketsQuery.isLoading ? (
-        <div className="grid gap-4 md:grid-cols-3">
-          {[0, 1, 2].map((i) => (
+        <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
               className="h-64 animate-pulse rounded-xl border border-ink-800 bg-ink-850"
@@ -225,19 +245,27 @@ export function TicketsPage({
           </Button>
         </div>
       ) : (
-        <div className="flex gap-4 overflow-x-auto pb-2" data-testid="kanban-board">
+        <div className="flex gap-2 overflow-x-auto pb-3" data-testid="kanban-board">
           {columns.map((col) => {
             const items = allTickets.filter((t) => t.status_id === col.id);
+            const dotClass = statusDotClass(col.key);
             return (
               <section
                 key={col.id}
                 aria-label={col.name}
-                className="flex min-h-[24rem] w-72 shrink-0 flex-col rounded-xl border border-ink-800 bg-ink-850/75 p-3 lg:flex-1"
+                className="flex min-h-96 min-w-74 flex-1 flex-col rounded-xl border border-border bg-secondary/45 p-0.75"
               >
-                <header className="mb-3 flex items-center gap-2 px-1">
-                  <CircleDashedIcon className="size-4 text-ink-400" aria-hidden />
-                  <h2 className="text-sm font-semibold text-ink-100">{col.name}</h2>
-                  <span className="font-mono text-xs text-ink-400">{items.length}</span>
+                <header className="mb-2 flex items-center gap-2 px-1">
+                  <span
+                    className={cn("size-2.5 shrink-0 rounded-full", dotClass)}
+                    aria-hidden
+                  />
+                  <h2 className="truncate text-sm font-semibold text-foreground">
+                    {col.name}
+                  </h2>
+                  <span className="rounded-full bg-card px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground shadow-2xs">
+                    {items.length}
+                  </span>
                   <span className="flex-1" />
                   <Link
                     to={
@@ -246,27 +274,31 @@ export function TicketsPage({
                         : "/tickets/new"
                     }
                     aria-label={`Add issue to ${col.name}`}
-                    className="flex size-6 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100"
+                    className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-card hover:text-foreground"
                   >
-                    <PlusIcon className="size-3.5" aria-hidden />
+                    <PlusIcon className="size-4" aria-hidden />
                   </Link>
                 </header>
 
                 {items.length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed border-ink-700/80 bg-ink-900/60 px-4 py-10 text-center">
-                    <p className="text-xs font-medium text-ink-400">
+                  <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/60 px-4 py-10 text-center">
+                    <p className="text-xs font-medium text-muted-foreground">
                       No issues here yet
                     </p>
-                    <Button asChild variant="outline" size="sm" className="mt-3 h-7 text-xs">
+                    <Button
+                      asChild
+                      variant="outline"
+                      size="sm"
+                      className="mt-3 h-7 text-xs"
+                    >
                       <Link to="/tickets/new">+ Add issue</Link>
                     </Button>
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-2.5">
+                  <div className="flex flex-col gap-3">
                     {items.map((ticket) => {
                       const projectStatuses =
-                        projects.find((p) => p.id === ticket.project_id)?.statuses ??
-                        [];
+                        projects.find((p) => p.id === ticket.project_id)?.statuses ?? [];
                       return (
                         <KanbanCard
                           key={ticket.id}
@@ -323,47 +355,14 @@ function KanbanCard({
   return (
     <article
       data-testid="ticket-card"
-      className="group rounded-lg border border-ink-800 bg-ink-900 p-3.5 shadow-xs transition-shadow hover:shadow-sm"
+      className="group rounded-xl border border-border bg-card p-3.5 shadow-xs transition-shadow hover:shadow-md"
     >
-      <div className="flex items-start justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onEdit(ticket)}
-          className="text-left text-sm font-medium leading-snug text-ink-50 hover:text-signal-500"
-        >
-          {ticket.message || ticket.name || `Issue #${ticket.id}`}
-        </button>
-        <div className="flex shrink-0 items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100">
-          <button
-            type="button"
-            aria-label={`Edit issue #${ticket.id}`}
-            onClick={() => onEdit(ticket)}
-            className="flex size-6 items-center justify-center rounded text-ink-400 hover:bg-ink-850 hover:text-ink-100"
-          >
-            <PencilIcon className="size-3" aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label={`Delete issue #${ticket.id}`}
-            disabled={!isDone}
-            title={!isDone ? "Mark issue as Done before deleting" : "Delete issue"}
-            onClick={() => onDelete(ticket.id)}
-            className="flex size-6 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Trash2Icon className="size-3" aria-hidden />
-          </button>
-        </div>
-      </div>
+      {/* Top row: Kind pill (left) + Priority pill (right) */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex max-w-[60%] items-center truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-card-foreground">
+          {ticket.kind_name}
+        </span>
 
-      <p className="mt-1.5 text-[11px] text-ink-400">
-        <span className="font-mono">#{String(ticket.id).padStart(4, "0")}</span>
-        {" · "}
-        {formatTimestamp(ticket.created_at)}
-        {" · "}
-        <span className="text-ink-300">{ticket.project_name}</span>
-      </p>
-
-      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-ink-800/70 pt-2.5">
         <Select
           value={ticket.priority}
           onValueChange={(v) => onUpdate(ticket.id, { priority: v })}
@@ -371,10 +370,14 @@ function KanbanCard({
           <SelectTrigger
             aria-label={`Priority for #${ticket.id}`}
             className={cn(
-              "h-6 w-auto gap-1 border-0 px-2 text-[11px] font-medium",
+              "h-6 w-auto gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium",
               priorityPillClass(ticket.priority),
             )}
           >
+            <span
+              className={cn("size-1.5 rounded-full", priorityDotClass(ticket.priority))}
+              aria-hidden
+            />
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -385,18 +388,32 @@ function KanbanCard({
             ))}
           </SelectContent>
         </Select>
+      </div>
 
-        <Badge className="text-[11px]">{ticket.kind_name}</Badge>
+      {/* Title + timestamp */}
+      <button
+        type="button"
+        onClick={() => onEdit(ticket)}
+        className="mt-3 block w-full text-left text-sm font-semibold leading-snug text-card-foreground line-clamp-2 hover:text-primary"
+      >
+        {ticket.message || ticket.name || `Issue #${ticket.id}`}
+      </button>
 
-        <span className="flex-1" />
+      <p className="mt-1.5 text-[11px] text-muted-foreground">
+        <span className="font-mono">#{String(ticket.id).padStart(4, "0")}</span>
+        {" · "}
+        {formatTimestamp(ticket.created_at)}
+      </p>
 
+      {/* Status + quick actions row */}
+      <div className="mt-3 flex items-center gap-1.5">
         <Select
           value={String(ticket.status_id)}
           onValueChange={(v) => onUpdate(ticket.id, { status_id: Number(v) })}
         >
           <SelectTrigger
             aria-label={`Status for #${ticket.id}`}
-            className="h-6 w-auto gap-1 border-ink-800 bg-ink-850 px-2 text-[11px] text-ink-300"
+            className="h-6 w-auto gap-1 rounded-md border-border bg-background px-2 text-[11px] font-medium text-card-foreground"
           >
             <SelectValue />
           </SelectTrigger>
@@ -408,9 +425,50 @@ function KanbanCard({
             ))}
           </SelectContent>
         </Select>
+
+        <span className="flex-1" />
+
+        <div className="flex shrink-0 items-center gap-0.5 opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+          <button
+            type="button"
+            aria-label={`Edit issue #${ticket.id}`}
+            onClick={() => onEdit(ticket)}
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
+          >
+            <PencilIcon className="size-3.5" aria-hidden />
+          </button>
+          <button
+            type="button"
+            aria-label={`Delete issue #${ticket.id}`}
+            disabled={!isDone}
+            title={!isDone ? "Mark issue as Done before deleting" : "Delete issue"}
+            onClick={() => onDelete(ticket.id)}
+            className="flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-alert-soft hover:text-alert-400 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Trash2Icon className="size-3.5" aria-hidden />
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom project bar */}
+      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-2.5 py-2 text-xs font-medium text-card-foreground">
+        <FolderIcon
+          className={cn("size-3.5 shrink-0", projectFolderColor(ticket.project_id))}
+          aria-hidden
+        />
+        <span className="truncate">{ticket.project_name}</span>
       </div>
     </article>
   );
+}
+
+function statusDotClass(statusKey: string) {
+  const k = statusKey.toLowerCase();
+  if (k === "done") return "bg-done-500";
+  if (k === "in_progress") return "bg-primary";
+  if (k === "review" || k === "qa_watch" || k === "taste_test") return "bg-warn-fg";
+  if (k === "rejected") return "bg-destructive";
+  return "bg-muted-foreground/60";
 }
 
 function priorityPillClass(priority: string) {
@@ -422,6 +480,33 @@ function priorityPillClass(priority: string) {
     case "low":
       return "bg-done-soft text-done-400";
     default:
-      return "bg-ink-850 text-ink-300";
+      return "bg-secondary text-secondary-foreground";
   }
+}
+
+function priorityDotClass(priority: string) {
+  switch (priority) {
+    case "high":
+      return "bg-alert-500";
+    case "normal":
+      return "bg-warn-fg";
+    case "low":
+      return "bg-done-500";
+    default:
+      return "bg-muted-foreground";
+  }
+}
+
+const FOLDER_COLORS = [
+  "text-emerald-500",
+  "text-sky-500",
+  "text-violet-500",
+  "text-amber-500",
+  "text-rose-500",
+  "text-indigo-500",
+  "text-teal-500",
+];
+
+function projectFolderColor(projectId: number) {
+  return FOLDER_COLORS[Math.abs(projectId) % FOLDER_COLORS.length];
 }
