@@ -39,7 +39,7 @@ export function SelectContent({
         position="popper"
         sideOffset={4}
         className={cn(
-          "z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-[6px] border border-ink-600 bg-ink-850 shadow-lg shadow-black/40",
+          "z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-[6px] border border-border bg-popover text-popover-foreground shadow-md",
           className,
         )}
         {...props}
@@ -58,7 +58,7 @@ export function SelectItem({
   return (
     <SelectPrimitive.Item
       className={cn(
-        "relative flex cursor-default select-none items-center rounded-[4px] py-2 pl-8 pr-3 text-sm text-ink-200 outline-none data-[highlighted]:bg-ink-700 data-[highlighted]:text-ink-50 data-[state=checked]:text-signal-400 sm:py-1.5",
+        "relative flex cursor-default select-none items-center rounded-[4px] py-2 pl-8 pr-3 text-sm text-popover-foreground outline-none data-[state=checked]:font-medium data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground sm:py-1.5",
         className,
       )}
       {...props}

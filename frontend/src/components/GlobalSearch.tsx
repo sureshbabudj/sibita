@@ -127,7 +127,7 @@ export function GlobalSearch({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-xl gap-0 overflow-hidden p-0">
+      <DialogContent showCloseButton={false} className="max-w-xl gap-0 overflow-hidden p-0">
         <DialogTitle className="sr-only">Global search</DialogTitle>
         <div className="flex items-center gap-2.5 border-b border-ink-800 px-4 py-3">
           <SearchIcon className="size-4 shrink-0 text-ink-400" aria-hidden />
@@ -138,11 +138,16 @@ export function GlobalSearch({
             placeholder="Search tickets, projects, kinds…"
             aria-label="Global search"
             autoFocus
-            className="w-full bg-transparent text-sm text-ink-50 placeholder:text-ink-400 focus:outline-none"
+            className="w-full bg-transparent text-sm text-ink-50 placeholder:text-ink-400 focus:outline-none [&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden"
           />
-          <kbd className="hidden rounded border border-ink-800 bg-ink-850 px-1.5 py-0.5 font-mono text-[10px] text-ink-400 sm:inline">
+          <button
+            type="button"
+            onClick={() => handleOpenChange(false)}
+            aria-label="Close search"
+            className="rounded border border-ink-800 bg-ink-850 px-1.5 py-0.5 font-mono text-[10px] text-ink-400 transition-colors hover:text-ink-100"
+          >
             ESC
-          </kbd>
+          </button>
         </div>
 
         <div className="max-h-[26rem] space-y-4 overflow-y-auto p-3">

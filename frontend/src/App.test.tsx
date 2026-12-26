@@ -223,7 +223,7 @@ describe("App workspace", () => {
     expect(within(nav).getByRole("link", { name: /^statuses/i })).toBeInTheDocument();
   });
 
-  it("toggles between light and dark theme", async () => {
+  it("toggles between light and dark theme and collapses/expands the sidebar", async () => {
     localStorage.setItem("admin_secret", "test-secret");
     mockFetch(200);
     const user = userEvent.setup();
@@ -232,6 +232,12 @@ describe("App workspace", () => {
     await screen.findByTestId("kanban-board");
     await user.click(screen.getByRole("button", { name: /switch to dark theme/i }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: /collapse sidebar/i }));
+    const expand = screen.getByRole("button", { name: /expand sidebar/i });
+    expect(expand).toBeInTheDocument();
+    await user.click(expand);
+    expect(screen.queryByRole("button", { name: /expand sidebar/i })).not.toBeInTheDocument();
   });
 
   it("detects duplicate status weights live and blocks saving until resolved", async () => {

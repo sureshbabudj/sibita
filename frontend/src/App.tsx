@@ -15,6 +15,8 @@ import {
   LockIcon,
   MenuIcon,
   MoonIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
   RefreshCwIcon,
   SearchIcon,
   SettingsIcon,
@@ -116,6 +118,7 @@ function DeskRoutes() {
   const location = useLocation();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [projectsExpanded, setProjectsExpanded] = useState(true);
 
   const projectsQuery = useQuery({
@@ -201,15 +204,11 @@ function DeskRoutes() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={toggleTheme}
-            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            className="flex size-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100"
+            onClick={() => setSidebarCollapsed(true)}
+            aria-label="Collapse sidebar"
+            className="hidden size-7 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100 lg:flex"
           >
-            {theme === "dark" ? (
-              <SunIcon className="size-4" aria-hidden />
-            ) : (
-              <MoonIcon className="size-4" aria-hidden />
-            )}
+            <PanelLeftCloseIcon className="size-4" aria-hidden />
           </button>
           <button
             type="button"
@@ -343,7 +342,12 @@ function DeskRoutes() {
   return (
     <div className="flex min-h-screen bg-ink-950">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 border-r border-ink-800 lg:block">
+      <aside
+        className={cn(
+          "sticky top-0 hidden h-screen w-60 shrink-0 border-r border-ink-800",
+          !sidebarCollapsed && "lg:block",
+        )}
+      >
         {sidebarContent}
       </aside>
 
@@ -372,6 +376,17 @@ function DeskRoutes() {
             <MenuIcon className="size-4" aria-hidden />
           </button>
 
+          {sidebarCollapsed && (
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              aria-label="Expand sidebar"
+              className="hidden size-8 items-center justify-center rounded-md text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100 lg:flex"
+            >
+              <PanelLeftOpenIcon className="size-4" aria-hidden />
+            </button>
+          )}
+
           <div className="flex items-center gap-2 text-sm">
             <span className="text-ink-400">Sibita</span>
             <span className="text-ink-500">/</span>
@@ -390,6 +405,19 @@ function DeskRoutes() {
             <kbd className="hidden rounded border border-ink-800 bg-ink-900 px-1.5 py-0.5 font-mono text-[10px] text-ink-400 sm:inline">
               ⌘K
             </kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            className="flex size-8 items-center justify-center rounded-lg border border-ink-700 bg-ink-950/70 text-ink-400 transition-colors hover:border-ink-600 hover:text-ink-100"
+          >
+            {theme === "dark" ? (
+              <SunIcon className="size-4" aria-hidden />
+            ) : (
+              <MoonIcon className="size-4" aria-hidden />
+            )}
           </button>
         </header>
 
