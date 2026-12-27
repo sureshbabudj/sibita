@@ -5,6 +5,9 @@
  * Falls back cleanly to a formatted <pre> block for unsupported Mermaid syntax.
  */
 
+import { cloneElement, useState, type ReactElement, type SVGProps } from "react";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+
 type NodeShape = "rect" | "round" | "cylinder";
 
 interface FlowNode {
@@ -32,6 +35,23 @@ interface ParsedFlow {
   nodes: FlowNode[];
   edges: FlowEdge[];
   subgraphs: Subgraph[];
+}
+
+interface SequenceParticipant {
+  id: string;
+  label: string;
+}
+
+interface SequenceMessage {
+  from: string;
+  to: string;
+  label: string;
+  dashed: boolean;
+}
+
+interface ParsedSequence {
+  participants: SequenceParticipant[];
+  messages: SequenceMessage[];
 }
 
 const NODE_W = 164;
@@ -214,6 +234,61 @@ function parseErDiagram(source: string): ParsedFlow | null {
     edges,
     subgraphs: [],
   };
+}
+
+function parseSequenceDiagram(source: string): ParsedSequence | null {
+  const lines = source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("%%"));
+
+  if (lines.length === 0 || !/^sequenceDiagram$/i.test(lines[0])) return null;
+
+  const participants: SequenceParticipant[] = [];
+  const participantIds = new Map<string, string>();
+
+  const addParticipant = (id: string, label: string = id) => {
+    if (!participantIds.has(id)) {
+      participantIds.set(id, label);
+      participants.push({ id, label });
+    }
+  };
+
+  const messages: SequenceMessage[] = [];
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+
+    const participant = line.match(/^participant\s+([A-Za-z0-9_-]+)(?:\s+as\s+(.+))?$/i);
+    if (participant) {
+      addParticipant(participant[1], participant[2]?.trim() ?? participant[1]);
+      continue;
+    }
+
+    const actor = line.match(/^actor\s+([A-Za-z0-9_-]+)(?:\s+as\s+(.+))?$/i);
+    if (actor) {
+      addParticipant(actor[1], actor[2]?.trim() ?? actor[1]);
+      continue;
+    }
+
+    const message = line.match(
+      /^([A-Za-z0-9_-]+)\s*(-->>|->>|-->|->)\s*([A-Za-z0-9_-]+)\s*:\s*(.+)$/,
+    );
+    if (message) {
+      const [, from, arrow, to, label] = message;
+      addParticipant(from);
+      addParticipant(to);
+      messages.push({
+        from,
+        to,
+        label: label.trim(),
+        dashed: arrow.startsWith("--"),
+      });
+    }
+  }
+
+  if (participants.length === 0) return null;
+  return { participants, messages };
 }
 
 interface PlacedNode {
@@ -512,7 +587,154 @@ function computeLayout(flow: ParsedFlow) {
 }
 
 export function MermaidDiagram({ chart }: { chart: string }) {
-  const flow = chart.trimStart().startsWith("erDiagram")
+  const [open, setOpen] = useState(false);
+  const firstLine = chart.trimStart().split("\n")[0]?.trim() ?? "";
+  if (/^sequenceDiagram$/i.test(firstLine)) {
+    const sequence = parseSequenceDiagram(chart);
+    if (!sequence) {
+      return (
+        <pre className="my-4 overflow-x-auto rounded-lg border border-border bg-secondary/70 p-4 font-mono text-xs leading-6 text-foreground">
+          <code>{chart}</code>
+        </pre>
+      );
+    }
+
+    const participantW = 120;
+    const participantGap = 170;
+    const left = 70;
+    const top = 28;
+    const bottomPadding = 54;
+    const messageGap = 58;
+    const width =
+      left * 2 +
+      participantW +
+      Math.max(0, sequence.participants.length - 1) * participantGap;
+    const height =
+      top + 70 + sequence.messages.length * messageGap + bottomPadding;
+    const xFor = (id: string) => {
+      const index = sequence.participants.findIndex((participant) => participant.id === id);
+      return left + participantW / 2 + index * participantGap;
+    };
+    const markerId = `sequence-arrow-${Math.abs(hashStr(chart))}`;
+
+    const svgElement: ReactElement<SVGProps<SVGSVGElement>> = (
+      <svg
+          role="img"
+          aria-label="Sequence diagram"
+          viewBox={`0 0 ${width} ${height}`}
+          className="mx-auto h-auto max-w-full"
+          style={{ minWidth: Math.min(width, 520) }}
+        >
+          <defs>
+            <marker
+              id={markerId}
+              viewBox="0 0 10 10"
+              refX="8.5"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="var(--primary)" />
+            </marker>
+          </defs>
+
+          {sequence.participants.map((participant) => {
+            const x = xFor(participant.id);
+            return (
+              <g key={participant.id}>
+                <rect
+                  x={x - participantW / 2}
+                  y={top}
+                  width={participantW}
+                  height={42}
+                  rx={8}
+                  fill="var(--card)"
+                  stroke="var(--border)"
+                  strokeWidth={1.4}
+                />
+                <text
+                  x={x}
+                  y={top + 26}
+                  textAnchor="middle"
+                  fill="var(--foreground)"
+                  fontSize={12}
+                  fontWeight={600}
+                  fontFamily="var(--font-sans)"
+                >
+                  {participant.label}
+                </text>
+                <line
+                  x1={x}
+                  y1={top + 42}
+                  x2={x}
+                  y2={height - bottomPadding}
+                  stroke="var(--border)"
+                  strokeWidth={1}
+                  strokeDasharray="5 5"
+                />
+              </g>
+            );
+          })}
+
+          {sequence.messages.map((message, index) => {
+            const y = top + 42 + 38 + index * messageGap;
+            const x1 = xFor(message.from);
+            const x2 = xFor(message.to);
+            const mid = (x1 + x2) / 2;
+            return (
+              <g key={`${message.from}-${message.to}-${index}`}>
+                <line
+                  x1={x1}
+                  y1={y}
+                  x2={x2}
+                  y2={y}
+                  stroke="var(--primary)"
+                  strokeWidth={1.5}
+                  strokeOpacity={0.85}
+                  strokeDasharray={message.dashed ? "7 5" : undefined}
+                  markerEnd={`url(#${markerId})`}
+                />
+                <text
+                  x={mid}
+                  y={y - 9}
+                  textAnchor="middle"
+                  fill="var(--muted-foreground)"
+                  fontSize={10.5}
+                  fontFamily="var(--font-mono)"
+                >
+                  {message.label}
+                </text>
+              </g>
+            );
+          })}
+      </svg>
+    );
+
+    return (
+      <Dialog open={open} onOpenChange={setOpen}>
+        <figure className="my-6 overflow-x-auto rounded-xl border border-border bg-card p-4 shadow-2xs">
+          <button
+            type="button"
+            className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            onClick={() => setOpen(true)}
+            aria-label="Open sequence diagram"
+          >
+            {svgElement}
+          </button>
+        </figure>
+        <DialogContent className="max-w-[calc(100vw-2rem)] overflow-auto bg-card p-4 sm:p-6">
+          <DialogTitle className="mb-4 text-foreground">Sequence diagram</DialogTitle>
+          {cloneElement(svgElement, {
+            className: "mx-auto h-auto w-full",
+            style: { minWidth: 720 },
+          })}
+        </DialogContent>
+      </Dialog>
+    );
+  }
+
+  const flow = firstLine.toLowerCase().startsWith("erdiagram")
     ? parseErDiagram(chart)
     : parseFlowchart(chart);
   if (!flow) {
@@ -530,9 +752,8 @@ export function MermaidDiagram({ chart }: { chart: string }) {
   const anchorFor = (id: string) =>
     sgPos.get(id) ?? placedNodes.get(id) ?? null;
 
-  return (
-    <figure className="my-6 overflow-x-auto rounded-xl border border-border bg-card p-4 shadow-2xs">
-      <svg
+  const svgElement: ReactElement<SVGProps<SVGSVGElement>> = (
+    <svg
         role="img"
         aria-label="Architecture diagram"
         viewBox={`0 0 ${width} ${height}`}
@@ -720,8 +941,29 @@ export function MermaidDiagram({ chart }: { chart: string }) {
             </g>
           );
         })}
-      </svg>
-    </figure>
+    </svg>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <figure className="my-6 overflow-x-auto rounded-xl border border-border bg-card p-4 shadow-2xs">
+        <button
+          type="button"
+          className="block w-full cursor-zoom-in rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          onClick={() => setOpen(true)}
+          aria-label="Open architecture diagram"
+        >
+          {svgElement}
+        </button>
+      </figure>
+      <DialogContent className="max-w-[calc(100vw-2rem)] overflow-auto bg-card p-4 sm:p-6">
+        <DialogTitle className="mb-4 text-foreground">Architecture diagram</DialogTitle>
+        {cloneElement(svgElement, {
+          className: "mx-auto h-auto w-full",
+          style: { minWidth: 720 },
+        })}
+      </DialogContent>
+    </Dialog>
   );
 }
 

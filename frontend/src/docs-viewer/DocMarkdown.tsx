@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MermaidDiagram } from "./MermaidDiagram";
 
@@ -25,12 +26,7 @@ export function DocMarkdown({
             return <MermaidDiagram key={i} chart={block.text} />;
           }
           return (
-            <pre
-              key={i}
-              className="my-4 overflow-x-auto rounded-lg border border-border bg-secondary/70 p-4 font-mono text-xs leading-6 text-foreground"
-            >
-              <code>{block.text}</code>
-            </pre>
+            <CodeBlock key={i} code={block.text} language={block.lang} />
           );
         }
         if (block.type === "heading") {
@@ -138,6 +134,63 @@ export function DocMarkdown({
           </p>
         );
       })}
+    </div>
+  );
+}
+
+function CodeBlock({
+  code,
+  language,
+}: {
+  code: string;
+  language?: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  const copy = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+      } else {
+        const textarea = document.createElement("textarea");
+        textarea.value = code;
+        textarea.style.position = "fixed";
+        textarea.style.opacity = "0";
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand("copy");
+        textarea.remove();
+      }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="group my-4 overflow-hidden rounded-lg border border-white/10 bg-black shadow-sm">
+      <div className="flex h-10 items-center justify-between border-b border-white/10 px-3">
+        <span className="font-mono text-[11px] font-medium uppercase tracking-wide text-white/50">
+          {language || "code"}
+        </span>
+        <button
+          type="button"
+          onClick={copy}
+          className="inline-flex h-7 items-center gap-1.5 rounded-md border border-white/10 bg-white/5 px-2 text-xs text-white/70 transition-colors hover:border-white/20 hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+          aria-label={copied ? "Copied" : "Copy code"}
+        >
+          {copied ? (
+            <CheckIcon className="size-3.5" aria-hidden />
+          ) : (
+            <CopyIcon className="size-3.5" aria-hidden />
+          )}
+          <span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-4 font-mono text-xs leading-6 text-white">
+        <code>{code}</code>
+      </pre>
     </div>
   );
 }
