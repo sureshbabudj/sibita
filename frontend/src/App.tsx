@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import {
   BookOpenIcon,
+  CableIcon,
   ChevronDownIcon,
   CircleDotIcon,
   FolderIcon,
@@ -54,6 +55,7 @@ import { AccountPage } from "@/pages/AccountPage";
 import { InvitePage } from "@/pages/InvitePage";
 import { IssuesPage } from "@/pages/IssuesPage";
 import { KindsPage } from "@/pages/KindsPage";
+import { IntegrationsPage } from "@/pages/IntegrationsPage";
 import { NewKindPage } from "@/pages/NewKindPage";
 import { NewProjectPage } from "@/pages/NewProjectPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
@@ -127,6 +129,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/projects")) return "Projects";
   if (pathname.startsWith("/kinds")) return "Kinds";
   if (pathname.startsWith("/statuses")) return "Statuses";
+  if (pathname.startsWith("/integrations")) return "Integrations";
   if (pathname.startsWith("/team")) return "Team & Access";
   if (pathname.startsWith("/account")) return "Account";
   return "Board";
@@ -351,6 +354,7 @@ function DeskRoutes() {
         <RailIconLink to="/projects" icon={LayersIcon} label="Projects" />
         <RailIconLink to="/kinds" icon={TagIcon} label="Kinds" />
         <RailIconLink to="/statuses" icon={CircleDotIcon} label="Statuses" />
+        <RailIconLink to="/integrations" icon={CableIcon} label="Integrations" />
         {canManageTeam && (
           <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
         )}
@@ -446,6 +450,12 @@ function DeskRoutes() {
             icon={CircleDotIcon}
             label="Statuses"
             count={globalStatuses.length}
+            onClick={() => setSidebarOpen(false)}
+          />
+          <SidebarLink
+            to="/integrations"
+            icon={CableIcon}
+            label="Integrations"
             onClick={() => setSidebarOpen(false)}
           />
           {canManageTeam && (
@@ -719,6 +729,10 @@ function DeskRoutes() {
             <Route
               path="/kinds/new"
               element={<NewKindPage projects={projects} onCreated={refreshAll} />}
+            />
+            <Route
+              path="/integrations"
+              element={<IntegrationsPage user={user} projects={projects} />}
             />
             <Route
               path="/team"

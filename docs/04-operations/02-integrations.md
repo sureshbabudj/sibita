@@ -54,6 +54,29 @@ If Discord is slow or unavailable, HTTP intake and issue creation should remain 
 
 Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
 
+## Notification Integrations
+
+Open **Integrations** in the workspace to configure notifications.
+
+| Provider | Configuration | Delivery |
+| --- | --- | --- |
+| Discord | Webhook URL | Discord-formatted ticket notification |
+| Slack | Incoming webhook URL | Slack text message |
+| Generic webhook | Endpoint URL | JSON `ticket.created` event |
+| Email | SMTP host, port, username, password, from address, recipients | SMTP text email |
+
+Configuration has three project modes:
+
+| Mode | Behavior |
+| --- | --- |
+| Inherit | Use the global provider configuration |
+| Override | Use provider settings stored for the project |
+| Disabled | Do not deliver notifications to this provider |
+
+Superadmins manage global defaults. Project owners manage project overrides. SMTP passwords are written to the server database, are not returned by integration list responses, and are preserved when an existing password is left blank during an update.
+
+The Integrations page can send a test notification for each provider in a project scope.
+
 ## Issue Export
 
 Issue views can export:

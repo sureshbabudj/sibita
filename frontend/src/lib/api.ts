@@ -3,6 +3,7 @@ import type {
   AuthUser,
   CreatedInvitation,
   IngestPayload,
+  IntegrationRecord,
   InvitationView,
   KindRecord,
   LocalKindInput,
@@ -347,6 +348,58 @@ export const api = {
       },
       body: JSON.stringify(payload),
     });
+  },
+
+  // --- Integrations ---
+  listGlobalIntegrations(): Promise<IntegrationRecord[]> {
+    return request<IntegrationRecord[]>("/api/integrations");
+  },
+
+  updateGlobalIntegration(
+    provider: string,
+    patch: { enabled: boolean; mode?: string; config: Record<string, unknown> },
+  ): Promise<void> {
+    return request<void>(`/api/integrations/${provider}`, {
+      method: "PUT",
+      headers: jsonHeaders(),
+      body: JSON.stringify(patch),
+    });
+  },
+
+  listProjectIntegrations(projectId: number): Promise<IntegrationRecord[]> {
+    return request<IntegrationRecord[]>(
+      `/api/projects/${projectId}/integrations`,
+    );
+  },
+
+  updateProjectIntegration(
+    projectId: number,
+    provider: string,
+    patch: { enabled: boolean; mode: string; config: Record<string, unknown> },
+  ): Promise<void> {
+    return request<void>(
+      `/api/projects/${projectId}/integrations/${provider}`,
+      {
+        method: "PUT",
+        headers: jsonHeaders(),
+        body: JSON.stringify(patch),
+      },
+    );
+  },
+
+  testProjectIntegration(
+    projectId: number,
+    provider: string,
+    patch: { enabled: boolean; mode: string; config: Record<string, unknown> },
+  ): Promise<void> {
+    return request<void>(
+      `/api/projects/${projectId}/integrations/${provider}/test`,
+      {
+        method: "POST",
+        headers: jsonHeaders(),
+        body: JSON.stringify(patch),
+      },
+    );
   },
 
   // --- Projects ---

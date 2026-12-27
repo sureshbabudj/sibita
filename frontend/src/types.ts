@@ -2,6 +2,17 @@
 export type Scope = "global" | "project";
 export type ProjectRole = "owner" | "editor" | "viewer";
 
+export type IntegrationProvider = "discord" | "slack" | "webhook" | "email";
+export type IntegrationMode = "inherit" | "override" | "disabled";
+
+export interface IntegrationRecord {
+  provider: IntegrationProvider;
+  enabled: boolean;
+  mode: "global" | IntegrationMode;
+  inherited: boolean;
+  config: Record<string, unknown>;
+}
+
 export interface MembershipView {
   project_id: number;
   project_name: string;

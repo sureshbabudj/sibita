@@ -53,6 +53,16 @@ Invitation redemption routes:
 | `POST` | `/api/invitations/preview` | Preview an invitation by token |
 | `POST` | `/api/invitations/accept` | Accept an invitation |
 
+## Integrations
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/integrations` | List global Discord, Slack, webhook, and email settings |
+| `PUT` | `/api/integrations/{provider}` | Update a global provider setting |
+| `GET` | `/api/projects/{project_id}/integrations` | List effective project provider settings |
+| `PUT` | `/api/projects/{project_id}/integrations/{provider}` | Set inherit, override, or disabled mode |
+| `POST` | `/api/projects/{project_id}/integrations/{provider}/test` | Send a test notification |
+
 ## Kinds and Statuses
 
 | Method | Path | Purpose |

@@ -20,6 +20,10 @@ use routes::{
     auth::{change_password, delete_me, login, logout, logout_all, me, update_me},
     health::health,
     ingest::ingest_ticket,
+    integrations::{
+        list_global_integrations, list_project_integrations, test_project_integration,
+        update_global_integration, update_project_integration,
+    },
     invitations::{
         accept_invitation, create_invitation, list_project_invitations, preview_invitation,
         revoke_invitation,
@@ -152,6 +156,26 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route(
             "/api/projects/{project_id}/invitations/{invite_id}",
             delete(revoke_invitation),
+        )
+        .route(
+            "/api/integrations",
+            get(list_global_integrations),
+        )
+        .route(
+            "/api/integrations/{provider}",
+            axum::routing::put(update_global_integration),
+        )
+        .route(
+            "/api/projects/{project_id}/integrations",
+            get(list_project_integrations),
+        )
+        .route(
+            "/api/projects/{project_id}/integrations/{provider}",
+            axum::routing::put(update_project_integration),
+        )
+        .route(
+            "/api/projects/{project_id}/integrations/{provider}/test",
+            post(test_project_integration),
         )
         .route(
             "/api/projects/{id}/statuses",

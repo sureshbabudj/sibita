@@ -104,7 +104,7 @@ async fn main() {
         .build()
         .expect("Failed to build HTTP client");
 
-    let (notifier, notifier_task) = Notifier::spawn(cfg.discord_webhook, http);
+    let (notifier, notifier_task) = Notifier::spawn(cfg.discord_webhook, http, pools.read.clone());
 
     // Precompute dummy hash once at startup using the exact same Argon2id params.
     let dummy_password_hash = auth::compute_dummy_hash();

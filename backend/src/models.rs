@@ -477,3 +477,26 @@ pub fn clean_key(raw: &str, max_chars: usize) -> Result<String, crate::error::Ap
     }
     Ok(key)
 }
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct IntegrationConfigView {
+    pub provider: String,
+    pub enabled: bool,
+    pub mode: String,
+    pub inherited: bool,
+    pub config: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, Clone)]
+pub struct IntegrationUpdatePayload {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_inherit_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub config: serde_json::Value,
+}
+
+fn default_inherit_mode() -> String {
+    "inherit".to_string()
+}

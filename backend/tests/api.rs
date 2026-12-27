@@ -709,6 +709,73 @@ async fn auth_origin_guards_invitations_disable_and_cross_project_scoping() {
 }
 
 #[tokio::test]
+async fn global_and_project_integrations_support_inheritance() {
+    let env = setup().await;
+    let project_id = sqlx::query("INSERT INTO projects (name) VALUES ('Integration Project')")
+        .execute(&env.pool)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'owner')")
+        .bind(project_id)
+        .bind(env.admin_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let global = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::PUT,
+        "/api/integrations/slack",
+        Some(json!({
+            "enabled": true,
+            "mode": "inherit",
+            "config": { "webhook_url": "https://hooks.slack.test/services/test" }
+        })),
+    )
+    .await;
+    assert_eq!(global.status(), StatusCode::NO_CONTENT);
+
+    let project = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::PUT,
+        &format!("/api/projects/{project_id}/integrations/slack"),
+        Some(json!({
+            "enabled": true,
+            "mode": "override",
+            "config": { "webhook_url": "https://hooks.slack.test/services/project" }
+        })),
+    )
+    .await;
+    assert_eq!(project.status(), StatusCode::NO_CONTENT);
+
+    let list = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::GET,
+        &format!("/api/projects/{project_id}/integrations"),
+        None,
+    )
+    .await;
+    assert_eq!(list.status(), StatusCode::OK);
+    let data = read_json(list).await;
+    let slack = data
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["provider"] == "slack")
+        .unwrap();
+    assert_eq!(slack["mode"], "override");
+    assert_eq!(slack["enabled"], true);
+    assert_eq!(
+        slack["config"]["webhook_url"],
+        "https://hooks.slack.test/services/project"
+    );
+}
+
+#[tokio::test]
 async fn sqlite_foreign_keys_and_session_query_plan() {
     let db_path = std::env::temp_dir().join(format!("sibita_fk_qp_{}.db", std::process::id()));
     let db_url = format!("sqlite:{}?mode=rwc", db_path.display());

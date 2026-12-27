@@ -158,6 +158,7 @@ pub async fn create_ticket(
     .await?;
 
     state.notifier.enqueue(TicketNotification {
+        project_id: body.project_id,
         project: meta.project_name.clone(),
         kind: meta.kind_name.clone(),
         status: meta.status_name.clone(),

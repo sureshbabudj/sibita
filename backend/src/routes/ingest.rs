@@ -83,6 +83,7 @@ pub async fn ingest_ticket(
     .await?;
 
     state.notifier.enqueue(TicketNotification {
+        project_id: payload.project_id,
         project: project_name,
         kind: kind_name,
         status: status_name,
