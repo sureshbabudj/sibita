@@ -328,10 +328,10 @@ describe("App workspace", () => {
     const user = userEvent.setup();
     render(<App initialEntries={["/issues"]} />);
 
-    expect(await screen.findByText("Crash on launch")).toBeInTheDocument();
+    expect((await screen.findAllByText("Crash on launch")).length).toBeGreaterThan(0);
     await user.type(screen.getByLabelText("Filter issues"), "meal");
-    expect(screen.queryByText("Crash on launch")).not.toBeInTheDocument();
-    expect(screen.getByText("Love the meal plans")).toBeInTheDocument();
+    expect(screen.queryAllByText("Crash on launch")).toHaveLength(0);
+    expect((await screen.findAllByText("Love the meal plans")).length).toBeGreaterThan(0);
   });
 
   it("shows a uniform error on failed login", async () => {

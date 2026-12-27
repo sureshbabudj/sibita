@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { IssueDetailContent } from "@/components/IssueDetailContent";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
 import type { AuthUser, ProjectRecord, Ticket } from "@/types";
 
@@ -47,11 +48,50 @@ export function TicketDetailPage({
 
   if (ticketQuery.isLoading) {
     return (
-      <div className="mx-auto max-w-6xl space-y-4">
-        <div className="h-12 w-72 animate-pulse rounded-lg bg-secondary" />
+      <div
+        role="status"
+        aria-label="Loading issue"
+        className="mx-auto max-w-6xl space-y-4"
+      >
+        <div className="flex items-center justify-between gap-4 border-b border-border pb-4">
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-40" />
+            <Skeleton className="h-7 w-72 sm:w-96" />
+          </div>
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24 rounded-full" />
+            <Skeleton className="h-8 w-16" />
+            <Skeleton className="h-8 w-20" />
+          </div>
+        </div>
         <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-          <div className="h-96 animate-pulse rounded-xl border border-border bg-card" />
-          <div className="h-64 animate-pulse rounded-xl border border-border bg-card" />
+          <div className="space-y-5">
+            <div className="space-y-2.5 rounded-xl border border-border bg-card p-5">
+              <Skeleton className="h-4 w-24" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-5/6" />
+              <Skeleton className="h-4 w-2/3" />
+            </div>
+            <div className="space-y-3 rounded-xl border border-border bg-card p-5">
+              <div className="flex gap-3 border-b border-border pb-2">
+                <Skeleton className="h-4 w-12" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-4 w-16" />
+              </div>
+              <Skeleton className="h-24 w-full" />
+              <div className="flex justify-end">
+                <Skeleton className="h-8 w-28" />
+              </div>
+            </div>
+          </div>
+          <div className="space-y-4 rounded-xl border border-border bg-card p-5">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <div key={i} className="flex items-center justify-between gap-3">
+                <Skeleton className="h-3.5 w-20" />
+                <Skeleton className="h-5 w-24 rounded-full" />
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );

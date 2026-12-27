@@ -25,6 +25,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { TicketSheet } from "@/components/TicketSheet";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
   SelectContent,
@@ -251,6 +252,15 @@ export function TicketsPage({
               ))}
             </SelectContent>
           </Select>
+          {ticketsQuery.isFetching && !ticketsQuery.isLoading && (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+            >
+              <span className="size-1.5 animate-pulse rounded-full bg-primary" aria-hidden />
+              Updating…
+            </span>
+          )}
         </div>
 
         <Button asChild size="sm" className="gap-1.5">
@@ -267,15 +277,8 @@ export function TicketsPage({
         </Button>
       </div>
 
-      {ticketsQuery.isLoading ? (
-        <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-4">
-          {[0, 1, 2, 3].map((i) => (
-            <div
-              key={i}
-              className="h-64 animate-pulse rounded-xl border border-ink-800 bg-ink-850"
-            />
-          ))}
-        </div>
+      {ticketsQuery.isLoading || (ticketsQuery.isFetching && !ticketsQuery.data) ? (
+        <BoardSkeleton columnCount={columns.length > 0 ? Math.min(columns.length, 5) : 4} />
       ) : ticketsQuery.isError ? (
         <div className="rounded-xl border border-alert-500/30 bg-alert-soft px-6 py-10 text-center">
           <p className="text-sm font-medium text-alert-400">Could not load issues.</p>
@@ -344,6 +347,58 @@ export function TicketsPage({
           onOpenChange={(o) => !o && setEditingId(null)}
         />
       )}
+    </div>
+  );
+}
+
+function BoardSkeleton({ columnCount }: { columnCount: number }) {
+  const cardCounts = [3, 2, 3, 1, 2];
+  return (
+    <div
+      role="status"
+      aria-label="Loading board"
+      className="flex gap-2 overflow-x-auto pb-3"
+    >
+      {Array.from({ length: columnCount }).map((_, colIdx) => (
+        <div
+          key={colIdx}
+          className="flex min-h-96 min-w-74 flex-1 flex-col rounded-xl border border-border bg-secondary/45 p-2"
+        >
+          <div className="mb-3 flex items-center gap-2 px-1">
+            <Skeleton className="size-2.5 rounded-full" />
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-5 w-7 rounded-full" />
+            <span className="flex-1" />
+            <Skeleton className="size-6 rounded-md" />
+          </div>
+          <div className="flex flex-col gap-3">
+            {Array.from({ length: cardCounts[colIdx % cardCounts.length] }).map(
+              (__, cardIdx) => (
+                <div
+                  key={cardIdx}
+                  className="rounded-xl border border-border bg-card p-3.5 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <Skeleton className="h-5 w-16 rounded-full" />
+                    <Skeleton className="h-5 w-14 rounded-full" />
+                  </div>
+                  <Skeleton className="mt-3 h-4 w-11/12" />
+                  <Skeleton className="mt-1.5 h-4 w-2/3" />
+                  <Skeleton className="mt-2 h-3 w-32" />
+                  <div className="mt-3 flex items-center justify-between">
+                    <Skeleton className="h-6 w-20 rounded-md" />
+                    <div className="flex gap-1">
+                      <Skeleton className="size-6 rounded-md" />
+                      <Skeleton className="size-6 rounded-md" />
+                    </div>
+                  </div>
+                  <Skeleton className="mt-2.5 h-8 w-full rounded-lg" />
+                </div>
+              ),
+            )}
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

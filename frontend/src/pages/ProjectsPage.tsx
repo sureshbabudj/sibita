@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
   SheetClose,
@@ -45,7 +46,44 @@ import type {
   ProjectRecord,
   ProjectStatusInput,
   StatusRecord,
+  Ticket,
 } from "@/types";
+
+interface ProjectHealthStats {
+  total: number;
+  done: number;
+  active: number;
+  newly: number;
+  open: number;
+  highOpen: number;
+  resolvedPct: number;
+  health: "on_track" | "triage" | "high";
+}
+
+function computeProjectStats(tickets: Ticket[]): ProjectHealthStats {
+  let done = 0;
+  let active = 0;
+  let newly = 0;
+  let open = 0;
+  let highOpen = 0;
+  for (const t of tickets) {
+    const k = t.status_key.toLowerCase();
+    const isDone = k === "done" || k === "resolved";
+    const isClosed = isDone || k === "rejected" || k === "canceled" || k === "cancelled";
+    const isNew = k === "new" || k === "backlog" || k === "waitlist";
+    if (isDone) done++;
+    if (!isClosed) {
+      open++;
+      if (t.priority === "high") highOpen++;
+      if (isNew) newly++;
+      else active++;
+    }
+  }
+  const total = tickets.length;
+  const resolvedPct = total === 0 ? 0 : Math.round((done / total) * 100);
+  const health = highOpen > 0 ? "high" : newly > 0 ? "triage" : "on_track";
+  return { total, done, active, newly, open, highOpen, resolvedPct, health };
+}
 
 const FOLDER_COLORS = [
   "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
@@ -63,19 +101,50 @@ function folderTone(projectId: number) {
 
 export function ProjectsPage({
   projects,
+  tickets = [],
   globalKinds,
   globalStatuses,
   loading,
+  onSelectProject,
   onChanged,
 }: {
   projects: ProjectRecord[];
+  tickets?: Ticket[];
   globalKinds: KindRecord[];
   globalStatuses: StatusRecord[];
   loading: boolean;
+  onSelectProject?: (projectId: number) => void;
   onChanged: () => void;
 }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<ProjectRecord | null>(null);
+
+  const statsByProject = useMemo(() => {
+    const grouped = new Map<number, Ticket[]>();
+    for (const t of tickets) {
+      const list = grouped.get(t.project_id);
+      if (list) list.push(t);
+      else grouped.set(t.project_id, [t]);
+    }
+    const out = new Map<number, ProjectHealthStats>();
+    for (const p of projects) {
+      out.set(p.id, computeProjectStats(grouped.get(p.id) ?? []));
+    }
+    return out;
+  }, [projects, tickets]);
+
+  const portfolio = useMemo(() => {
+    let onTrack = 0;
+    let triage = 0;
+    let high = 0;
+    for (const p of projects) {
+      const st = statsByProject.get(p.id);
+      if (!st || st.health === "on_track") onTrack++;
+      else if (st.health === "triage") triage++;
+      else high++;
+    }
+    return { onTrack, triage, high };
+  }, [projects, statsByProject]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -109,11 +178,17 @@ export function ProjectsPage({
             <LayersIcon className="size-5" aria-hidden />
           </div>
           <div>
-            <h2 className="text-xl font-semibold tracking-tight text-foreground">
-              Projects
-            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-xl font-semibold tracking-tight text-foreground">
+                Projects
+              </h2>
+              <Badge variant="outline" className="font-mono text-[11px]">
+                {projects.length} active
+              </Badge>
+            </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Configure kinds, weighted swimlanes, and access for each project.
+              Ordered from most recently used. Configure kinds, weighted swimlanes, and
+              access for each project.
             </p>
           </div>
         </div>
@@ -143,15 +218,84 @@ export function ProjectsPage({
         </div>
       </div>
 
+      {/* Portfolio Health Strip */}
+      {!loading && projects.length > 0 && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <HealthKpiCard
+            label="On Track"
+            value={portfolio.onTrack}
+            hint="No high-priority or untriaged items"
+            dotClass="bg-done-500"
+          />
+          <HealthKpiCard
+            label="Needs Triage"
+            value={portfolio.triage}
+            hint="Projects with open new/backlog issues"
+            dotClass="bg-amber-500"
+          />
+          <HealthKpiCard
+            label="High Priority Open"
+            value={portfolio.high}
+            hint="Projects with open high-priority issues"
+            dotClass="bg-danger-fg"
+          />
+        </div>
+      )}
+
       {/* Content */}
       {loading ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {[0, 1, 2].map((i) => (
-            <div
-              key={i}
-              className="h-52 animate-pulse rounded-xl border border-border bg-card"
-            />
-          ))}
+        <div role="status" aria-label="Loading projects" className="space-y-6">
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[0, 1, 2].map((i) => (
+              <div
+                key={i}
+                className="flex items-start justify-between rounded-lg border border-border bg-card px-4 py-3.5 shadow-2xs"
+              >
+                <div className="space-y-2">
+                  <Skeleton className="h-3 w-24" />
+                  <Skeleton className="h-7 w-12" />
+                  <Skeleton className="h-3 w-36" />
+                </div>
+                <Skeleton className="mt-1 size-2.5 rounded-full" />
+              </div>
+            ))}
+          </div>
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div
+                key={i}
+                className="overflow-hidden rounded-lg border border-border bg-card shadow-2xs"
+              >
+                <div className="flex items-start justify-between p-4 pb-3">
+                  <div className="flex items-center gap-3">
+                    <Skeleton className="size-9 rounded-md" />
+                    <div className="space-y-1.5">
+                      <Skeleton className="h-4 w-28" />
+                      <Skeleton className="h-3 w-32" />
+                    </div>
+                  </div>
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                </div>
+                <div className="space-y-2 px-4 pb-3">
+                  <Skeleton className="h-2 w-full rounded-full" />
+                  <div className="flex gap-3">
+                    <Skeleton className="h-3 w-12" />
+                    <Skeleton className="h-3 w-14" />
+                    <Skeleton className="h-3 w-10" />
+                  </div>
+                </div>
+                <div className="flex gap-1.5 px-4 pb-4">
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                  <Skeleton className="h-5 w-16 rounded-full" />
+                  <Skeleton className="h-5 w-12 rounded-full" />
+                </div>
+                <div className="flex items-center justify-between border-t border-border bg-secondary/35 px-3 py-2">
+                  <Skeleton className="h-6 w-28" />
+                  <Skeleton className="h-7 w-20" />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : projects.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/70 px-6 py-16 text-center">
@@ -182,7 +326,14 @@ export function ProjectsPage({
             <ProjectCard
               key={project.id}
               project={project}
-              onManage={() => setEditing(project)}
+              stats={
+                statsByProject.get(project.id) ?? computeProjectStats([])
+              }
+              onSelect={() => onSelectProject?.(project.id)}
+              onManage={() => {
+                onSelectProject?.(project.id);
+                setEditing(project);
+              }}
             />
           ))}
         </div>
@@ -207,23 +358,62 @@ export function ProjectsPage({
   );
 }
 
+function HealthKpiCard({
+  label,
+  value,
+  hint,
+  dotClass,
+}: {
+  label: string;
+  value: number;
+  hint: string;
+  dotClass: string;
+}) {
+  return (
+    <div className="flex items-start justify-between rounded-lg border border-border bg-card px-4 py-3.5 shadow-2xs">
+      <div>
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="mt-1 font-mono text-2xl font-semibold tracking-tight text-foreground">
+          {value}
+        </p>
+        <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
+      </div>
+      <span className={cn("mt-1 size-2.5 shrink-0 rounded-full", dotClass)} aria-hidden />
+    </div>
+  );
+}
+
 function ProjectCard({
   project,
+  stats,
+  onSelect,
   onManage,
 }: {
   project: ProjectRecord;
+  stats: ProjectHealthStats;
+  onSelect: () => void;
   onManage: () => void;
 }) {
-  const shownKinds = project.kinds.slice(0, 5);
+  const shownKinds = project.kinds.slice(0, 4);
   const extraKinds = Math.max(0, project.kinds.length - shownKinds.length);
+  const barTotal = stats.done + stats.active + stats.newly;
+  const doneW = barTotal ? (stats.done / barTotal) * 100 : 0;
+  const activeW = barTotal ? (stats.active / barTotal) * 100 : 0;
+  const newW = barTotal ? (stats.newly / barTotal) * 100 : 0;
+  const healthBadge =
+    stats.health === "high"
+      ? { label: "High Priority", cls: "bg-danger-soft text-danger-fg" }
+      : stats.health === "triage"
+        ? { label: "Needs Triage", cls: "bg-warn-soft text-warn-fg" }
+        : { label: "On Track", cls: "bg-done-soft text-done-400" };
 
   return (
-    <article className="flex flex-col rounded-xl border border-border bg-card shadow-2xs transition-shadow hover:shadow-sm">
-      <div className="flex items-start justify-between gap-3 p-4 pb-3">
+    <article className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xs transition-shadow hover:shadow-sm">
+      <div className="flex items-start justify-between gap-2 p-4 pb-3">
         <div className="flex min-w-0 items-center gap-3">
           <span
             className={cn(
-              "flex size-9 shrink-0 items-center justify-center rounded-lg",
+              "flex size-9 shrink-0 items-center justify-center rounded-md",
               folderTone(project.id),
             )}
             aria-hidden
@@ -235,26 +425,61 @@ function ProjectCard({
               {project.name}
             </h3>
             <p className="font-mono text-[11px] text-muted-foreground">
-              #{project.id} · {project.kinds.length} kinds · {project.statuses.length}{" "}
-              statuses
+              #{project.id} · {stats.open} open · {stats.resolvedPct}% resolved
             </p>
           </div>
         </div>
 
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={onManage}
-          aria-label={`Manage ${project.name}`}
-          className="h-8 shrink-0 gap-1.5 text-xs"
+        <span
+          className={cn(
+            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
+            healthBadge.cls,
+          )}
         >
-          <Settings2Icon className="size-3.5" aria-hidden />
-          Manage
-        </Button>
+          {healthBadge.label}
+        </span>
       </div>
 
-      {/* Swimlane preview */}
+      {/* Segmented progress bar */}
       <div className="space-y-1.5 px-4 pb-3">
+        <div className="flex h-2 w-full overflow-hidden rounded-full bg-secondary">
+          {doneW > 0 && (
+            <div
+              className="h-full bg-done-500 transition-[width]"
+              style={{ width: `${doneW}%` }}
+            />
+          )}
+          {activeW > 0 && (
+            <div
+              className="h-full bg-amber-500 transition-[width]"
+              style={{ width: `${activeW}%` }}
+            />
+          )}
+          {newW > 0 && (
+            <div
+              className="h-full bg-primary transition-[width]"
+              style={{ width: `${newW}%` }}
+            />
+          )}
+        </div>
+        <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-done-500" aria-hidden />
+            {stats.done} Done
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
+            {stats.active} Active
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+            {stats.newly} New
+          </span>
+        </div>
+      </div>
+
+      {/* Compact workflow preview */}
+      <div className="space-y-1 px-4 pb-3">
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           Workflow
         </p>
@@ -280,7 +505,7 @@ function ProjectCard({
       </div>
 
       {/* Kinds preview */}
-      <div className="flex-1 space-y-1.5 px-4 pb-4">
+      <div className="flex-1 space-y-1 px-4 pb-4">
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
           Kinds
         </p>
@@ -303,24 +528,48 @@ function ProjectCard({
       </div>
 
       {/* Footer quick links */}
-      <div className="flex items-center gap-1 border-t border-border bg-secondary/30 px-2.5 py-2">
-        <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
-          <Link to={`/tickets?project_id=${project.id}`}>Board</Link>
+      <div className="flex items-center gap-1 border-t border-border bg-secondary/35 px-2.5 py-2">
+        <Button
+          asChild
+          variant="ghost"
+          size="sm"
+          className="h-7 gap-1 px-2 text-xs font-medium text-primary hover:bg-primary-soft hover:text-primary"
+        >
+          <Link to={`/tickets?project_id=${project.id}`} onClick={onSelect}>
+            Board
+            <ArrowRightIcon className="size-3" aria-hidden />
+          </Link>
         </Button>
         <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
-          <Link to={`/kinds?project_id=${project.id}`}>Kinds</Link>
+          <Link to={`/kinds?project_id=${project.id}`} onClick={onSelect}>
+            Kinds
+          </Link>
         </Button>
         <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
-          <Link to={`/statuses?project_id=${project.id}`}>Statuses</Link>
+          <Link to={`/statuses?project_id=${project.id}`} onClick={onSelect}>
+            Statuses
+          </Link>
         </Button>
-        <span className="flex-1" />
         <Button
           asChild
           variant="ghost"
           size="sm"
           className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
         >
-          <Link to="/team">Members</Link>
+          <Link to="/team" onClick={onSelect}>
+            Members
+          </Link>
+        </Button>
+        <span className="flex-1" />
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onManage}
+          aria-label={`Manage ${project.name}`}
+          className="h-7 shrink-0 gap-1 px-2 text-xs"
+        >
+          <Settings2Icon className="size-3" aria-hidden />
+          Manage
         </Button>
       </div>
     </article>

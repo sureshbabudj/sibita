@@ -1,7 +1,17 @@
 import { useState } from "react";
-import { PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { PlusIcon, Trash2Icon } from "lucide-react";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogActionDanger,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,16 +32,45 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
-import { slugifyKey, type KindRecord, type ProjectRecord } from "@/types";
+import { cn } from "@/lib/utils";
+import { slugifyKey, type KindRecord, type ProjectRecord, type Ticket } from "@/types";
+
+function kindTone(key: string): { pill: string; dot: string } {
+  const k = key.toLowerCase();
+  if (k.includes("bug") || k.includes("error")) {
+    return { pill: "bg-danger-soft text-danger-fg", dot: "bg-danger-fg" };
+  }
+  if (k.includes("support") || k.includes("help")) {
+    return { pill: "bg-primary-soft text-primary", dot: "bg-primary" };
+  }
+  if (k.includes("feature")) {
+    return {
+      pill: "bg-violet-500/12 text-violet-700 dark:text-violet-300",
+      dot: "bg-violet-500",
+    };
+  }
+  if (k.includes("feedback") || k.includes("improv")) {
+    return { pill: "bg-done-soft text-done-400", dot: "bg-done-500" };
+  }
+  if (k.includes("question") || k.includes("wait")) {
+    return { pill: "bg-warn-soft text-warn-fg", dot: "bg-amber-500" };
+  }
+  return { pill: "bg-secondary text-secondary-foreground", dot: "bg-zinc-400" };
+}
 
 export function KindsPage({
   projects,
+  tickets = [],
   globalKinds,
+  loading = false,
   onChanged,
 }: {
   projects: ProjectRecord[];
+  tickets?: Ticket[];
   globalKinds: KindRecord[];
+  loading?: boolean;
   onChanged: () => void;
 }) {
   const [params, setParams] = useSearchParams();
@@ -42,62 +81,39 @@ export function KindsPage({
       : (projects.find((p) => String(p.id) === scope) ?? null);
   const kinds = selectedProject ? selectedProject.kinds : globalKinds;
 
+  const [selectedKindId, setSelectedKindId] = useState<number | null>(null);
+  const selectedKind =
+    kinds.find((kind) => kind.id === selectedKindId) ?? kinds[0] ?? null;
+
+  const issueCounts = new Map<number, number>();
+  for (const t of tickets) {
+    if (selectedProject && t.project_id !== selectedProject.id) continue;
+    issueCounts.set(t.kind_id, (issueCounts.get(t.kind_id) ?? 0) + 1);
+  }
+
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [editing, setEditing] = useState<KindRecord | null>(null);
 
   const setScope = (next: string) => {
     if (next === "global") setParams({});
     else setParams({ project_id: next });
   };
 
-  const openCreate = () => {
-    setEditing(null);
-    setSheetOpen(true);
-  };
-
-  const openEdit = (kind: KindRecord) => {
-    setEditing(kind);
-    setSheetOpen(true);
-  };
-
-  const handleDelete = async (kind: KindRecord) => {
-    try {
-      if (selectedProject && kind.scope === "project") {
-        await api.deleteProjectKind(selectedProject.id, kind.id);
-      } else {
-        await api.deleteGlobalKind(kind.id);
-      }
-      toast.success("Kind deleted.");
-      onChanged();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
-    }
-  };
-
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold tracking-tight text-ink-50">Kinds</h2>
-          <p className="mt-1 text-sm text-ink-400">
-            Create global kinds reusable across projects, or local kinds scoped to one
-            project.
-          </p>
-        </div>
-        <Button onClick={openCreate} className="gap-1.5">
-          <PlusIcon className="size-4" aria-hidden />
-          New kind
-        </Button>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="w-60 space-y-1.5">
-          <Label>Scope</Label>
+    <div className="-mx-4 -my-6 flex min-h-[calc(100vh-3.5rem)] flex-col bg-card lg:-mx-6">
+      {/* Compact top bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 lg:px-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            Kinds
+          </h2>
           <Select
             value={selectedProject ? String(selectedProject.id) : "global"}
             onValueChange={setScope}
           >
-            <SelectTrigger aria-label="Kind scope">
+            <SelectTrigger
+              aria-label="Kind scope"
+              className="h-8 w-auto min-w-44 bg-background text-xs"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -109,102 +125,123 @@ export function KindsPage({
               ))}
             </SelectContent>
           </Select>
+          {selectedProject && (
+            <span className="hidden text-xs text-muted-foreground sm:inline">
+              {selectedProject.global_kind_ids.length} global +{" "}
+              {kinds.filter((k) => k.scope === "project").length} project-local
+            </span>
+          )}
         </div>
 
-        {selectedProject && (
-          <p className="pb-2 text-xs text-ink-400">
-            Showing {selectedProject.global_kind_ids.length} selected global kind(s)
-            plus kinds scoped to {selectedProject.name}.
-          </p>
-        )}
+        <Button size="sm" onClick={() => setSheetOpen(true)} className="gap-1.5">
+          <PlusIcon className="size-4" aria-hidden />
+          New kind
+        </Button>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-ink-800 bg-ink-900">
-        <table className="w-full min-w-[560px] border-collapse text-left text-sm">
-          <thead>
-            <tr className="border-b border-ink-800 bg-ink-850/70 text-[11px] font-semibold uppercase tracking-wide text-ink-400">
-              <th className="w-20 px-4 py-2.5">ID</th>
-              <th className="px-4 py-2.5">Name</th>
-              <th className="px-4 py-2.5">Key</th>
-              <th className="w-24 px-4 py-2.5">Scope</th>
-              <th className="w-32 px-4 py-2.5 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-ink-800">
+      {/* Cohesive full-bleed split pane */}
+      {loading ? (
+        <SplitPaneSkeleton rows={6} fields={2} />
+      ) : (
+        <div className="grid flex-1 lg:grid-cols-[340px_minmax(0,1fr)]">
+          {/* Left list */}
+          <aside className="border-b border-border lg:border-b-0 lg:border-r">
+            <div className="flex items-center justify-between border-b border-border px-4 py-2.5 text-[11px]">
+              <span className="font-mono font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                {kinds.length} configured kind{kinds.length === 1 ? "" : "s"}
+              </span>
+              <span className="text-muted-foreground">Click to edit</span>
+            </div>
+
             {kinds.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-xs text-ink-400">
-                  No kinds in this scope yet.
-                </td>
-              </tr>
+              <div className="px-4 py-12 text-center text-xs text-muted-foreground">
+                No kinds in this scope yet.
+              </div>
             ) : (
-              kinds.map((kind) => {
-                const inherited = selectedProject !== null && kind.scope === "global";
-                return (
-                  <tr
-                    key={`${kind.scope}-${kind.id}`}
-                    className="transition-colors hover:bg-ink-850/40"
-                  >
-                    <td className="px-4 py-3">
-                      <Badge variant="outline" className="font-mono text-[11px]">
-                        #{kind.id}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 font-medium text-ink-100">
-                      {kind.name}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs text-ink-300">
-                      {kind.key}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Badge variant={kind.scope === "project" ? "default" : "outline"}>
-                        {kind.scope}
-                      </Badge>
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      {inherited ? (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setScope("global")}
-                          className="h-7 text-xs"
-                        >
-                          Edit in Global
-                        </Button>
-                      ) : (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            aria-label={`Edit kind ${kind.name}`}
-                            onClick={() => openEdit(kind)}
-                            className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-ink-850 hover:text-ink-100"
-                          >
-                            <PencilIcon className="size-3.5" aria-hidden />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={`Delete kind ${kind.name}`}
-                            onClick={() => handleDelete(kind)}
-                            className="flex size-7 items-center justify-center rounded text-ink-400 hover:bg-alert-soft hover:text-alert-400"
-                          >
-                            <Trash2Icon className="size-3.5" aria-hidden />
-                          </button>
-                        </div>
+              <div className="divide-y divide-border">
+                {kinds.map((kind) => {
+                  const tone = kindTone(kind.key);
+                  const active = selectedKind?.id === kind.id;
+                  const count = issueCounts.get(kind.id) ?? 0;
+                  return (
+                    <button
+                      key={`${kind.scope}-${kind.id}`}
+                      type="button"
+                      onClick={() => setSelectedKindId(kind.id)}
+                      className={cn(
+                        "block w-full border-l-2 px-4 py-3.5 text-left transition-colors",
+                        active
+                          ? "border-l-primary bg-primary-soft/65"
+                          : "border-l-transparent hover:bg-secondary/40",
                       )}
-                    </td>
-                  </tr>
-                );
-              })
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={cn(
+                              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium",
+                              tone.pill,
+                            )}
+                          >
+                            <span
+                              className={cn("size-1.5 rounded-full", tone.dot)}
+                              aria-hidden
+                            />
+                            {kind.name}
+                          </span>
+                          <span className="truncate font-mono text-xs text-muted-foreground">
+                            {kind.key}
+                          </span>
+                        </div>
+                        <span
+                          className={cn(
+                            "shrink-0 font-mono text-xs font-medium",
+                            active ? "text-primary" : "text-muted-foreground",
+                          )}
+                        >
+                          {count} issue{count === 1 ? "" : "s"}
+                        </span>
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="truncate text-xs text-muted-foreground">
+                          ID #{kind.id}
+                          {kind.scope === "global"
+                            ? " · Reusable across projects"
+                            : ` · Scoped to ${selectedProject?.name ?? "project"}`}
+                        </span>
+                        <span className="shrink-0 rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                          {kind.scope}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             )}
-          </tbody>
-        </table>
-      </div>
+          </aside>
+
+          {/* Right detail pane */}
+          <KindDetailPane
+            key={selectedKind ? `${selectedKind.scope}-${selectedKind.id}-${selectedKind.name}-${selectedKind.key}` : "empty"}
+            kind={selectedKind}
+            issueCount={selectedKind ? (issueCounts.get(selectedKind.id) ?? 0) : 0}
+            projects={projects}
+            selectedProject={selectedProject}
+            onSaved={onChanged}
+            onDeleted={() => {
+              onChanged();
+              setSelectedKindId(null);
+            }}
+            onEditGlobal={() => setScope("global")}
+          />
+        </div>
+      )}
 
       <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
         <SheetContent>
-          <KindSheetForm
-            key={editing ? `edit-${editing.id}` : `create-${scope}`}
-            editing={editing}
+          <KindCreateSheetForm
+            key={`create-${scope}`}
             projects={projects}
             initialProjectId={selectedProject?.id ?? null}
             onSaved={() => {
@@ -218,28 +255,320 @@ export function KindsPage({
   );
 }
 
-function KindSheetForm({
-  editing,
+function KindDetailPane({
+  kind,
+  issueCount,
+  projects,
+  selectedProject,
+  onSaved,
+  onDeleted,
+  onEditGlobal,
+}: {
+  kind: KindRecord | null;
+  issueCount: number;
+  projects: ProjectRecord[];
+  selectedProject: ProjectRecord | null;
+  onSaved: () => void;
+  onDeleted: () => void;
+  onEditGlobal: () => void;
+}) {
+  const [name, setName] = useState(kind?.name ?? "");
+  const [key, setKey] = useState(kind?.key ?? "");
+  const [submitting, setSubmitting] = useState(false);
+
+  if (!kind) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-8 text-sm text-muted-foreground">
+        Select a kind to inspect and edit it.
+      </div>
+    );
+  }
+
+  const inherited = selectedProject !== null && kind.scope === "global";
+  const dirty = name.trim() !== kind.name || key.trim() !== kind.key;
+  const valid = name.trim().length > 0 && key.trim().length > 0;
+  const tone = kindTone(kind.key);
+  const usedByProjects =
+    kind.scope === "global"
+      ? projects.filter((p) => p.global_kind_ids.includes(kind.id))
+      : selectedProject
+        ? [selectedProject]
+        : [];
+
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!valid || !dirty) return;
+    setSubmitting(true);
+    try {
+      const payload = { name: name.trim(), key: key.trim() };
+      if (kind.project_id != null) {
+        await api.updateProjectKind(kind.project_id, kind.id, payload);
+      } else {
+        await api.updateGlobalKind(kind.id, payload);
+      }
+      toast.success("Kind updated.");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Update failed.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const remove = async () => {
+    try {
+      if (kind.project_id != null) {
+        await api.deleteProjectKind(kind.project_id, kind.id);
+      } else {
+        await api.deleteGlobalKind(kind.id);
+      }
+      toast.success("Kind deleted.");
+      onDeleted();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Delete failed.");
+    }
+  };
+
+  return (
+    <form onSubmit={save} className="flex min-w-0 flex-col bg-background/40">
+      {/* Right header bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-card px-6 py-3.5">
+        <div className="flex flex-wrap items-center gap-3">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium",
+              tone.pill,
+            )}
+          >
+            <span className={cn("size-1.5 rounded-full", tone.dot)} aria-hidden />
+            {kind.name}
+          </span>
+          <span className="font-mono text-xs text-muted-foreground">
+            key: {kind.key}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {inherited ? (
+            <Button type="button" variant="outline" size="sm" onClick={onEditGlobal}>
+              Open in Global scope
+            </Button>
+          ) : (
+            <>
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-1.5 border-border text-danger-fg hover:bg-danger-soft hover:text-danger-fg"
+                  >
+                    <Trash2Icon className="size-3.5" aria-hidden />
+                    Delete kind
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogTitle>Delete {kind.name}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Deletion is blocked while any tickets are assigned to this kind.
+                  </AlertDialogDescription>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel asChild>
+                      <Button variant="outline">Cancel</Button>
+                    </AlertDialogCancel>
+                    <AlertDialogActionDanger onClick={remove}>
+                      Delete kind
+                    </AlertDialogActionDanger>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+
+              <Button type="submit" size="sm" disabled={!valid || !dirty || submitting}>
+                {submitting ? "Saving…" : "Save changes"}
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Detail cards */}
+      <div className="space-y-4 p-6">
+        <section className="rounded-lg border border-border bg-card p-5 shadow-2xs">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">
+                Kind Settings
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                {inherited
+                  ? "Inherited from global defaults. Edit in Global scope to rename or update."
+                  : "Name and key must be unique within this scope."}
+              </p>
+            </div>
+            <Badge variant={kind.scope === "project" ? "default" : "outline"}>
+              {kind.scope}
+            </Badge>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="detail-kind-name">Name</Label>
+              <Input
+                id="detail-kind-name"
+                value={name}
+                disabled={inherited}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="detail-kind-key">Key</Label>
+              <Input
+                id="detail-kind-key"
+                value={key}
+                disabled={inherited}
+                onChange={(event) => setKey(event.target.value)}
+                className="font-mono"
+              />
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-lg border border-border bg-card p-5 shadow-2xs">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground">
+                Usage &amp; Scope
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Live references across tickets and projects in this workspace.
+              </p>
+            </div>
+            <span className="rounded-full bg-primary-soft px-2.5 py-0.5 font-mono text-[11px] font-medium text-primary">
+              {issueCount} issue{issueCount === 1 ? "" : "s"}
+            </span>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-md border border-border bg-background/60 px-3.5 py-2.5">
+              <p className="text-[11px] text-muted-foreground">ID</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-foreground">
+                #{kind.id}
+              </p>
+            </div>
+            <div className="rounded-md border border-border bg-background/60 px-3.5 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Scope</p>
+              <p className="mt-0.5 text-sm font-semibold capitalize text-foreground">
+                {kind.scope}
+              </p>
+            </div>
+            <div className="rounded-md border border-border bg-background/60 px-3.5 py-2.5">
+              <p className="text-[11px] text-muted-foreground">Projects enabled</p>
+              <p className="mt-0.5 font-mono text-sm font-semibold text-foreground">
+                {usedByProjects.length}
+              </p>
+            </div>
+          </div>
+
+          {usedByProjects.length > 0 && (
+            <div className="mt-4 rounded-md border border-dashed border-border bg-background/40 p-3.5">
+              <p className="mb-2 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                Enabled in projects
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {usedByProjects.slice(0, 18).map((p) => (
+                  <Badge key={p.id} variant="outline" className="text-[11px]">
+                    {p.name}
+                  </Badge>
+                ))}
+                {usedByProjects.length > 18 && (
+                  <Badge
+                    variant="outline"
+                    className="font-mono text-[10px] text-muted-foreground"
+                  >
+                    +{usedByProjects.length - 18} more
+                  </Badge>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      </div>
+    </form>
+  );
+}
+
+function SplitPaneSkeleton({ rows, fields }: { rows: number; fields: number }) {
+  return (
+    <div
+      role="status"
+      aria-label="Loading"
+      className="grid flex-1 lg:grid-cols-[340px_minmax(0,1fr)]"
+    >
+      <div className="border-b border-border lg:border-b-0 lg:border-r">
+        <div className="flex justify-between border-b border-border px-4 py-2.5">
+          <Skeleton className="h-3.5 w-28" />
+          <Skeleton className="h-3.5 w-16" />
+        </div>
+        <div className="divide-y divide-border">
+          {Array.from({ length: rows }).map((_, i) => (
+            <div key={i} className="space-y-2 px-4 py-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-5 w-24 rounded-full" />
+                <Skeleton className="h-3.5 w-14" />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Skeleton className="h-3 w-36" />
+                <Skeleton className="h-4 w-12" />
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="bg-background/40">
+        <div className="flex items-center justify-between border-b border-border bg-card px-6 py-3.5">
+          <Skeleton className="h-6 w-40 rounded-full" />
+          <div className="flex gap-2">
+            <Skeleton className="h-8 w-24" />
+            <Skeleton className="h-8 w-28" />
+          </div>
+        </div>
+        <div className="space-y-4 p-6">
+          <div className="space-y-4 rounded-lg border border-border bg-card p-5">
+            <Skeleton className="h-4 w-32" />
+            <div className={cn("grid gap-4", fields === 3 ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+              {Array.from({ length: fields }).map((_, i) => (
+                <Skeleton key={i} className="h-9 w-full" />
+              ))}
+            </div>
+          </div>
+          <div className="space-y-3 rounded-lg border border-border bg-card p-5">
+            <Skeleton className="h-4 w-32" />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+              <Skeleton className="h-14 w-full" />
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KindCreateSheetForm({
   projects,
   initialProjectId,
   onSaved,
 }: {
-  editing: KindRecord | null;
   projects: ProjectRecord[];
   initialProjectId: number | null;
   onSaved: () => void;
 }) {
-  const [name, setName] = useState(editing?.name ?? "");
-  const [key, setKey] = useState(editing?.key ?? "");
-  const [keyTouched, setKeyTouched] = useState(Boolean(editing));
+  const [name, setName] = useState("");
+  const [key, setKey] = useState("");
+  const [keyTouched, setKeyTouched] = useState(false);
   const [targetScope, setTargetScope] = useState<string>(
-    editing
-      ? editing.project_id != null
-        ? String(editing.project_id)
-        : "global"
-      : initialProjectId != null
-        ? String(initialProjectId)
-        : "global",
+    initialProjectId != null ? String(initialProjectId) : "global",
   );
   const [submitting, setSubmitting] = useState(false);
 
@@ -252,20 +581,12 @@ function KindSheetForm({
     setSubmitting(true);
     try {
       const payload = { name: name.trim(), key: key.trim() };
-      if (editing) {
-        if (editing.project_id != null) {
-          await api.updateProjectKind(editing.project_id, editing.id, payload);
-        } else {
-          await api.updateGlobalKind(editing.id, payload);
-        }
-        toast.success("Kind updated.");
-      } else if (projectId != null) {
+      if (projectId != null) {
         await api.createProjectKind(projectId, payload);
-        toast.success("Kind created.");
       } else {
         await api.createGlobalKind(payload);
-        toast.success("Kind created.");
       }
+      toast.success("Kind created.");
       onSaved();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Save failed.");
@@ -277,33 +598,29 @@ function KindSheetForm({
   return (
     <form onSubmit={submit} className="flex h-full flex-col">
       <SheetHeader>
-        <SheetTitle>{editing ? `Edit ${editing.name}` : "New kind"}</SheetTitle>
+        <SheetTitle>New kind</SheetTitle>
         <SheetDescription>
-          {editing
-            ? "Name and key must be unique within this scope."
-            : "Create a global default kind or scope it strictly to one project."}
+          Create a global default kind or scope it strictly to one project.
         </SheetDescription>
       </SheetHeader>
 
       <div className="space-y-4">
-        {!editing && (
-          <div className="space-y-1.5">
-            <Label>Scope</Label>
-            <Select value={targetScope} onValueChange={setTargetScope}>
-              <SelectTrigger aria-label="Target scope">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="global">Global default</SelectItem>
-                {projects.map((p) => (
-                  <SelectItem key={p.id} value={String(p.id)}>
-                    {p.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <Label>Scope</Label>
+          <Select value={targetScope} onValueChange={setTargetScope}>
+            <SelectTrigger aria-label="Target scope">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="global">Global default</SelectItem>
+              {projects.map((p) => (
+                <SelectItem key={p.id} value={String(p.id)}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <div className="space-y-1.5">
           <Label htmlFor="sheet-kind-name">Name</Label>
@@ -334,7 +651,7 @@ function KindSheetForm({
             className="font-mono"
             required
           />
-          <p className="text-xs text-ink-400">
+          <p className="text-xs text-muted-foreground">
             Lowercase letters, numbers, <code>_</code> or <code>-</code>.
           </p>
         </div>
@@ -347,7 +664,7 @@ function KindSheetForm({
           </Button>
         </SheetClose>
         <Button type="submit" disabled={!valid || submitting}>
-          {submitting ? "Saving…" : editing ? "Save changes" : "Create kind"}
+          {submitting ? "Saving…" : "Create kind"}
         </Button>
       </SheetFooter>
     </form>

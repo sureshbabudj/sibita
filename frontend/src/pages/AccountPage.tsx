@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   KeyRoundIcon,
+  KeyboardIcon,
   LogOutIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -127,30 +128,41 @@ export function AccountPage({
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-4">
-        <span className="flex size-14 shrink-0 items-center justify-center rounded-full border border-border bg-secondary text-lg font-semibold text-foreground">
-          {initials(user.username)}
-        </span>
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-xl font-semibold tracking-tight text-foreground">
-              {user.username}
-            </h2>
-            <span className="font-mono text-xs text-muted-foreground">#{user.id}</span>
-            {user.is_superadmin && (
-              <Badge variant="primary" className="gap-1 text-[10px]">
-                <ShieldCheckIcon className="size-3" aria-hidden />
-                Admin
-              </Badge>
-            )}
+    <div className="mx-auto max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <span className="flex size-14 shrink-0 items-center justify-center rounded-full border border-primary/20 bg-primary-soft text-lg font-semibold text-primary">
+            {initials(user.username)}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="truncate text-xl font-semibold tracking-tight text-foreground">
+                {user.username}
+              </h2>
+              <span className="font-mono text-xs text-muted-foreground">#{user.id}</span>
+              {user.is_superadmin && (
+                <Badge variant="primary" className="gap-1 text-[10px]">
+                  <ShieldCheckIcon className="size-3" aria-hidden />
+                  Admin
+                </Badge>
+              )}
+            </div>
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              {user.email}
+            </p>
           </div>
-          <p className="truncate font-mono text-xs text-muted-foreground">
-            {user.email}
-          </p>
         </div>
+        <p className="text-xs text-muted-foreground">
+          Press{" "}
+          <kbd className="rounded-sm border border-border bg-card px-1.5 py-0.5 font-mono text-[10px]">
+            ⌘K
+          </kbd>{" "}
+          anywhere to jump
+        </p>
       </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
+        <div className="space-y-5">
 
       {/* Profile */}
       <section className="rounded-xl border border-border bg-card p-6 shadow-2xs">
@@ -364,6 +376,57 @@ export function AccountPage({
           </AlertDialog>
         </div>
       </section>
+        </div>
+
+        {/* Right rail: real keyboard shortcuts */}
+        <aside className="lg:sticky lg:top-20 lg:self-start">
+          <section className="rounded-lg border border-border bg-card p-5 shadow-2xs">
+            <div className="mb-3 flex items-center gap-2">
+              <KeyboardIcon className="size-4 text-primary" aria-hidden />
+              <h3 className="text-sm font-semibold text-foreground">
+                Triage Shortcuts
+              </h3>
+            </div>
+            <ul className="space-y-2.5 text-xs">
+              {(
+                [
+                  ["Command Palette", ["⌘K"]],
+                  ["Next / Prev Issue", ["J", "K"]],
+                  ["Assign to Me", ["A"]],
+                  ["Focus Comment Box", ["M"]],
+                ] as const
+              ).map(([label, keys]) => (
+                <li
+                  key={label}
+                  className="flex items-center justify-between gap-2 text-muted-foreground"
+                >
+                  <span>{label}</span>
+                  <span className="inline-flex items-center gap-1">
+                    {keys.map((k) => (
+                      <kbd
+                        key={k}
+                        className="rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground"
+                      >
+                        {k}
+                      </kbd>
+                    ))}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-4 border-t border-border pt-3 text-[11px] leading-relaxed text-muted-foreground">
+              Issue shortcuts (<code className="font-mono">J</code>,{" "}
+              <code className="font-mono">K</code>,{" "}
+              <code className="font-mono">A</code>,{" "}
+              <code className="font-mono">M</code>) are active in{" "}
+              <strong className="font-medium text-foreground">
+                All Issues → Triage
+              </strong>
+              .
+            </p>
+          </section>
+        </aside>
+      </div>
     </div>
   );
 }

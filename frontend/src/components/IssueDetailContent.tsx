@@ -827,8 +827,26 @@ export function IssueDetailContent({
                   >
                     <SelectTrigger
                       aria-label="Priority"
-                      className="h-7 w-auto gap-2 border-transparent bg-transparent px-1.5 text-sm font-medium hover:border-border hover:bg-secondary/50"
+                      className={cn(
+                        "h-7 w-auto gap-1.5 rounded-full border-transparent px-2.5 text-xs font-semibold",
+                        ticket.priority === "high"
+                          ? "bg-danger-soft text-danger-fg"
+                          : ticket.priority === "normal"
+                            ? "bg-warn-soft text-warn-fg"
+                            : "bg-done-soft text-done-400",
+                      )}
                     >
+                      <span
+                        className={cn(
+                          "size-1.5 rounded-full",
+                          ticket.priority === "high"
+                            ? "bg-danger-fg"
+                            : ticket.priority === "normal"
+                              ? "bg-amber-500"
+                              : "bg-done-500",
+                        )}
+                        aria-hidden
+                      />
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -840,7 +858,27 @@ export function IssueDetailContent({
                     </SelectContent>
                   </Select>
                 ) : (
-                  <span className="font-medium text-foreground">
+                  <span
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                      ticket.priority === "high"
+                        ? "bg-danger-soft text-danger-fg"
+                        : ticket.priority === "normal"
+                          ? "bg-warn-soft text-warn-fg"
+                          : "bg-done-soft text-done-400",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "size-1.5 rounded-full",
+                        ticket.priority === "high"
+                          ? "bg-danger-fg"
+                          : ticket.priority === "normal"
+                            ? "bg-amber-500"
+                            : "bg-done-500",
+                      )}
+                      aria-hidden
+                    />
                     {priorityLabel(ticket.priority)}
                   </span>
                 )}

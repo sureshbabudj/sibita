@@ -46,9 +46,10 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { AuthUser, ProjectRecord, ProjectRole, UserView } from "@/types";
+import type { AuthUser, ProjectRecord, ProjectRole, Ticket, UserView } from "@/types";
 
 const ROLE_META: Record<ProjectRole, { label: string; hint: string }> = {
   owner: {
@@ -80,12 +81,15 @@ function formatEpoch(ts: number): string {
 export function TeamPage({
   user,
   projects,
+  tickets = [],
 }: {
   user: AuthUser;
   projects: ProjectRecord[];
+  tickets?: Ticket[];
 }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"members" | "users" | "audit">("members");
+  const [roleFilter, setRoleFilter] = useState<"all" | ProjectRole>("all");
   const ownedProjects = useMemo(
     () =>
       user.is_superadmin
@@ -135,7 +139,7 @@ export function TeamPage({
     enabled: user.is_superadmin && tab === "audit",
   });
 
-  const members = membersQuery.data ?? [];
+  const members = useMemo(() => membersQuery.data ?? [], [membersQuery.data]);
   const invites = invitesQuery.data ?? [];
   const users = useMemo(() => usersQuery.data ?? [], [usersQuery.data]);
   const selectedUser =
@@ -143,6 +147,37 @@ export function TeamPage({
       ? (users.find((u) => u.id === selectedUserId) ?? null)
       : null;
   const auditEvents = useMemo(() => auditQuery.data ?? [], [auditQuery.data]);
+
+  const roleCounts = useMemo(() => {
+    let owner = 0;
+    let editor = 0;
+    let viewer = 0;
+    for (const m of members) {
+      if (m.role === "owner") owner++;
+      else if (m.role === "editor") editor++;
+      else viewer++;
+    }
+    return { owner, editor, viewer };
+  }, [members]);
+
+  const filteredMembers = useMemo(() => {
+    if (roleFilter === "all") return members;
+    return members.filter((m) => m.role === roleFilter);
+  }, [members, roleFilter]);
+
+  const workloadByUser = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const t of tickets) {
+      if (activeProjectId > 0 && t.project_id !== activeProjectId) continue;
+      if (!t.assignee_id) continue;
+      const k = t.status_key.toLowerCase();
+      if (k === "done" || k === "resolved" || k === "rejected" || k === "canceled" || k === "cancelled") {
+        continue;
+      }
+      counts.set(t.assignee_id, (counts.get(t.assignee_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [tickets, activeProjectId]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearch.trim().toLowerCase();
@@ -217,22 +252,34 @@ export function TeamPage({
         </div>
       </div>
 
-      {/* Summary metrics */}
+      {/* Access Health Strip */}
       <div className="grid gap-3 sm:grid-cols-3">
         <MetricCard
-          label="Managed projects"
-          value={String(ownedProjects.length)}
-          hint={user.is_superadmin ? "Superadmin access" : "Owner role"}
-        />
-        <MetricCard
-          label={tab === "users" && user.is_superadmin ? "Total users" : "Project members"}
+          icon={UsersIcon}
+          tone="primary"
+          label="Active Collaborators"
           value={String(
             tab === "users" && user.is_superadmin ? users.length : members.length,
           )}
-          hint={activeProject ? activeProject.name : "No project selected"}
+          hint={
+            tab === "users" && user.is_superadmin
+              ? "Total workspace accounts"
+              : activeProject
+                ? activeProject.name
+                : "No project selected"
+          }
         />
         <MetricCard
-          label="Pending invitations"
+          icon={ShieldCheckIcon}
+          tone="neutral"
+          label="Least-Privilege Mix"
+          value={`${roleCounts.owner} · ${roleCounts.editor} · ${roleCounts.viewer}`}
+          hint={`${roleCounts.owner} Owners · ${roleCounts.editor} Editors · ${roleCounts.viewer} Viewers`}
+        />
+        <MetricCard
+          icon={MailIcon}
+          tone="done"
+          label="Pending Single-Use Invites"
           value={String(invites.length)}
           hint="Single-use · 7-day expiry"
         />
@@ -355,41 +402,86 @@ export function TeamPage({
               </div>
 
               {/* Members table card */}
-              <section className="overflow-hidden rounded-xl border border-border bg-card shadow-2xs">
-                <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <section className="overflow-hidden rounded-lg border border-border bg-card shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
                   <div>
                     <h3 className="text-sm font-semibold text-foreground">Members</h3>
                     <p className="text-xs text-muted-foreground">
                       Each project must retain at least one active owner.
                     </p>
                   </div>
-                  <Badge variant="outline" className="font-mono text-[11px]">
-                    {members.length}
-                  </Badge>
+                  <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filter by role">
+                    {(
+                      [
+                        ["all", `All (${members.length})`],
+                        ["owner", `Owners (${roleCounts.owner})`],
+                        ["editor", `Editors (${roleCounts.editor})`],
+                        ["viewer", `Viewers (${roleCounts.viewer})`],
+                      ] as ["all" | ProjectRole, string][]
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setRoleFilter(key)}
+                        className={cn(
+                          "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                          roleFilter === key
+                            ? "border-primary/30 bg-primary-soft text-primary"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {membersQuery.isLoading ? (
-                  <div className="h-28 animate-pulse bg-secondary/40" />
-                ) : members.length === 0 ? (
+                  <div
+                    role="status"
+                    aria-label="Loading members"
+                    className="divide-y divide-border"
+                  >
+                    {Array.from({ length: 5 }).map((_, i) => (
+                      <div
+                        key={i}
+                        className="flex items-center gap-4 px-4 py-3"
+                      >
+                        <Skeleton className="size-8 shrink-0 rounded-full" />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <Skeleton className="h-3.5 w-32" />
+                          <Skeleton className="h-3 w-44" />
+                        </div>
+                        <Skeleton className="h-5 w-16 rounded-full" />
+                        <Skeleton className="h-3.5 w-16" />
+                        <Skeleton className="h-8 w-24" />
+                        <Skeleton className="size-8" />
+                      </div>
+                    ))}
+                  </div>
+                ) : filteredMembers.length === 0 ? (
                   <div className="px-4 py-10 text-center text-xs text-muted-foreground">
-                    No members assigned yet.
+                    {members.length === 0
+                      ? "No members assigned yet."
+                      : "No members match the selected role filter."}
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
-                    <table className="w-full min-w-[540px] border-collapse text-left text-sm">
+                    <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                       <thead>
-                        <tr className="border-b border-border bg-secondary/40 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                        <tr className="border-b border-border bg-secondary/45 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                           <th className="px-4 py-2.5">Member</th>
                           <th className="w-28 px-4 py-2.5">Status</th>
+                          <th className="w-28 px-4 py-2.5">Workload</th>
                           <th className="w-40 px-4 py-2.5">Role</th>
                           <th className="w-24 px-4 py-2.5 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {members.map((m) => (
+                        {filteredMembers.map((m) => (
                           <tr
                             key={m.user_id}
-                            className="transition-colors hover:bg-secondary/30"
+                            className="transition-colors hover:bg-secondary/35"
                           >
                             <td className="px-4 py-3">
                               <div className="flex items-center gap-3">
@@ -408,6 +500,9 @@ export function TeamPage({
                             </td>
                             <td className="px-4 py-3">
                               <StatusPill active={m.is_active} />
+                            </td>
+                            <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
+                              {workloadByUser.get(m.user_id) ?? 0} open
                             </td>
                             <td className="px-4 py-3">
                               <Select
@@ -1125,21 +1220,42 @@ function InviteSheetForm({
 }
 
 function MetricCard({
+  icon: IconComp,
+  tone,
   label,
   value,
   hint,
 }: {
+  icon: typeof UsersIcon;
+  tone: "primary" | "neutral" | "done";
   label: string;
   value: string;
   hint: string;
 }) {
+  const iconCls =
+    tone === "primary"
+      ? "bg-primary-soft text-primary"
+      : tone === "done"
+        ? "bg-done-soft text-done-400"
+        : "bg-secondary text-muted-foreground";
   return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3.5 shadow-2xs">
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-1 font-mono text-2xl font-bold tracking-tight text-foreground">
-        {value}
-      </p>
-      <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
+    <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-card px-4 py-3.5 shadow-2xs">
+      <div className="min-w-0">
+        <p className="text-xs font-medium text-muted-foreground">{label}</p>
+        <p className="mt-1 font-mono text-2xl font-semibold tracking-tight text-foreground">
+          {value}
+        </p>
+        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{hint}</p>
+      </div>
+      <span
+        className={cn(
+          "flex size-9 shrink-0 items-center justify-center rounded-full",
+          iconCls,
+        )}
+        aria-hidden
+      >
+        <IconComp className="size-4" />
+      </span>
     </div>
   );
 }

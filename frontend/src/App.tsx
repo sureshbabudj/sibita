@@ -1,4 +1,4 @@
-import { Suspense, lazy, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import {
   QueryClient,
   QueryClientProvider,
@@ -40,6 +40,12 @@ import { toast } from "sonner";
 import { AccessGate } from "@/components/AccessGate";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  MAX_SIDEBAR_PROJECTS,
+  sortProjectsByRecent,
+  useRecentProjects,
+} from "@/hooks/useRecentProjects";
 import { useTheme } from "@/hooks/useTheme";
 import { ApiError, api } from "@/lib/api";
 import { openCount } from "@/lib/tickets";
@@ -171,6 +177,28 @@ function DeskRoutes() {
   });
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
+  const { recentIds, recordProject } = useRecentProjects(user?.id ?? null);
+  const sortedProjects = useMemo(
+    () => sortProjectsByRecent(projects, recentIds),
+    [projects, recentIds],
+  );
+  const sidebarProjects = useMemo(
+    () => sortedProjects.slice(0, MAX_SIDEBAR_PROJECTS),
+    [sortedProjects],
+  );
+  const activeProjectIdParam = useMemo(() => {
+    const raw = new URLSearchParams(location.search).get("project_id");
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  }, [location.search]);
+
+  useEffect(() => {
+    if (!isAuthed || activeProjectIdParam == null) return;
+    if (projects.some((p) => p.id === activeProjectIdParam)) {
+      recordProject(activeProjectIdParam);
+    }
+  }, [isAuthed, activeProjectIdParam, projects, recordProject]);
+
   const globalKinds = useMemo(
     () => globalKindsQuery.data ?? [],
     [globalKindsQuery.data],
@@ -219,8 +247,64 @@ function DeskRoutes() {
 
   if (meQuery.isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-background text-sm text-muted-foreground">
-        Loading workspace…
+      <div
+        role="status"
+        aria-label="Loading workspace"
+        className="flex min-h-screen bg-background"
+      >
+        <aside className="hidden w-60 shrink-0 border-r border-border bg-card p-3 lg:block">
+          <div className="mb-6 flex items-center gap-2 px-1 py-1">
+            <Skeleton className="size-7 rounded-md" />
+            <Skeleton className="h-4 w-20" />
+          </div>
+          <div className="space-y-5 px-1">
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-16" />
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+            </div>
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+              <Skeleton className="h-7 w-full" />
+            </div>
+            <div className="space-y-2">
+              <Skeleton className="h-3 w-24" />
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-6 w-full" />
+              ))}
+            </div>
+          </div>
+        </aside>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="flex h-14 items-center justify-between border-b border-border bg-card px-6">
+            <Skeleton className="h-4 w-36" />
+            <div className="flex items-center gap-2">
+              <Skeleton className="h-8 w-44 rounded-md" />
+              <Skeleton className="size-8 rounded-md" />
+            </div>
+          </header>
+          <main className="flex-1 p-6">
+            <div className="mb-5 flex items-center justify-between">
+              <Skeleton className="h-9 w-64" />
+              <Skeleton className="h-9 w-28" />
+            </div>
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="space-y-3 rounded-xl border border-border bg-card p-3"
+                >
+                  <Skeleton className="h-4 w-24" />
+                  <Skeleton className="h-28 w-full rounded-lg" />
+                  <Skeleton className="h-24 w-full rounded-lg" />
+                </div>
+              ))}
+            </div>
+          </main>
+        </div>
       </div>
     );
   }
@@ -385,28 +469,37 @@ function DeskRoutes() {
         </div>
 
         <div>
-          <button
-            type="button"
-            onClick={() => setProjectsExpanded((v) => !v)}
-            className="mb-1.5 flex w-full items-center justify-between px-2 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-ink-400 hover:text-ink-200"
-          >
-            Your projects
-            <ChevronDownIcon
-              className={cn(
-                "size-3.5 transition-transform",
-                !projectsExpanded && "-rotate-90",
-              )}
-              aria-hidden
-            />
-          </button>
+          <div className="mb-1.5 flex items-center justify-between gap-2 px-2">
+            <button
+              type="button"
+              onClick={() => setProjectsExpanded((v) => !v)}
+              className="flex items-center gap-1 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground hover:text-foreground"
+            >
+              Your projects
+              <ChevronDownIcon
+                className={cn(
+                  "size-3.5 transition-transform",
+                  !projectsExpanded && "-rotate-90",
+                )}
+                aria-hidden
+              />
+            </button>
+            <Link
+              to="/projects"
+              onClick={() => setSidebarOpen(false)}
+              className="text-[11px] font-medium text-primary hover:underline"
+            >
+              View all
+            </Link>
+          </div>
           {projectsExpanded && (
             <div className="space-y-0.5">
-              {projects.length === 0 ? (
+              {sidebarProjects.length === 0 ? (
                 user.is_superadmin ? (
                   <Link
                     to="/projects/new"
                     onClick={() => setSidebarOpen(false)}
-                    className="block rounded-md px-2 py-1.5 text-xs text-signal-500 hover:bg-ink-850"
+                    className="block rounded-md px-2 py-1.5 text-xs text-primary hover:bg-secondary"
                   >
                     + Create first project
                   </Link>
@@ -416,18 +509,27 @@ function DeskRoutes() {
                   </p>
                 )
               ) : (
-                projects.map((project) => {
+                sidebarProjects.map((project) => {
                   const open = openCount(roster, project.id);
+                  const isActiveProject = activeProjectIdParam === project.id;
                   return (
                     <Link
                       key={project.id}
                       to={`/tickets?project_id=${project.id}`}
-                      onClick={() => setSidebarOpen(false)}
-                      className="flex items-center gap-2 rounded-md px-2 py-1.5 text-xs text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+                      onClick={() => {
+                        recordProject(project.id);
+                        setSidebarOpen(false);
+                      }}
+                      className={cn(
+                        "flex items-center gap-2 rounded-md px-2 py-1.5 text-xs transition-colors",
+                        isActiveProject
+                          ? "bg-primary-soft font-medium text-primary"
+                          : "text-muted-foreground hover:bg-secondary hover:text-foreground",
+                      )}
                     >
-                      <FolderIcon className="size-3.5 shrink-0 text-ink-400" aria-hidden />
+                      <FolderIcon className="size-3.5 shrink-0 opacity-80" aria-hidden />
                       <span className="flex-1 truncate font-medium">{project.name}</span>
-                      <span className="font-mono text-[11px] text-ink-400">{open}</span>
+                      <span className="font-mono text-[11px] opacity-75">{open}</span>
                     </Link>
                   );
                 })
@@ -515,11 +617,11 @@ function DeskRoutes() {
           <button
             type="button"
             onClick={() => setSearchOpen(true)}
-            className="flex h-8 items-center gap-2 rounded-lg border border-ink-700 bg-ink-950/70 px-3 text-xs text-ink-400 transition-colors hover:border-ink-600 hover:text-ink-200 sm:w-56"
+            className="flex h-8 items-center gap-2 rounded-md border border-border bg-background px-3 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:w-56"
           >
             <SearchIcon className="size-3.5 shrink-0" aria-hidden />
-            <span className="hidden flex-1 text-left sm:inline">Search…</span>
-            <kbd className="hidden rounded border border-ink-800 bg-ink-900 px-1.5 py-0.5 font-mono text-[10px] text-ink-400 sm:inline">
+            <span className="hidden flex-1 text-left sm:inline">Command…</span>
+            <kbd className="hidden rounded-sm border border-border bg-card px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground sm:inline">
               ⌘K
             </kbd>
           </button>
@@ -528,7 +630,7 @@ function DeskRoutes() {
             type="button"
             onClick={toggleTheme}
             aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
-            className="flex size-8 items-center justify-center rounded-lg border border-ink-700 bg-ink-950/70 text-ink-400 transition-colors hover:border-ink-600 hover:text-ink-100"
+            className="flex size-8 items-center justify-center rounded-md border border-border bg-background text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
           >
             {theme === "dark" ? (
               <SunIcon className="size-4" aria-hidden />
@@ -570,10 +672,12 @@ function DeskRoutes() {
               path="/projects"
               element={
                 <ProjectsPage
-                  projects={projects}
+                  projects={sortedProjects}
+                  tickets={roster}
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
                   loading={projectsQuery.isLoading}
+                  onSelectProject={recordProject}
                   onChanged={refreshAll}
                 />
               }
@@ -593,7 +697,9 @@ function DeskRoutes() {
               element={
                 <StatusesPage
                   projects={projects}
+                  tickets={roster}
                   statuses={globalStatuses}
+                  loading={statusesQuery.isLoading}
                   onChanged={refreshAll}
                 />
               }
@@ -603,7 +709,9 @@ function DeskRoutes() {
               element={
                 <KindsPage
                   projects={projects}
+                  tickets={roster}
                   globalKinds={globalKinds}
+                  loading={globalKindsQuery.isLoading}
                   onChanged={refreshAll}
                 />
               }
@@ -614,7 +722,7 @@ function DeskRoutes() {
             />
             <Route
               path="/team"
-              element={<TeamPage user={user} projects={projects} />}
+              element={<TeamPage user={user} projects={projects} tickets={roster} />}
             />
             <Route
               path="/account"
@@ -672,17 +780,17 @@ function SidebarLink({
       onClick={onClick}
       className={({ isActive }) =>
         cn(
-          "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors",
+          "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] font-medium transition-colors",
           isActive
-            ? "bg-signal-500/12 text-signal-300"
-            : "text-ink-300 hover:bg-ink-850 hover:text-ink-100",
+            ? "bg-primary-soft text-primary"
+            : "text-muted-foreground hover:bg-secondary hover:text-foreground",
         )
       }
     >
       <IconComp className="size-4 shrink-0" aria-hidden />
       <span className="flex-1">{label}</span>
       {count != null && (
-        <span className="font-mono text-[11px] text-ink-400">{count}</span>
+        <span className="font-mono text-[11px] opacity-75">{count}</span>
       )}
     </NavLink>
   );
@@ -706,8 +814,8 @@ function RailIconLink({
         cn(
           "flex size-9 items-center justify-center rounded-md transition-colors",
           isActive
-            ? "bg-signal-500/12 text-signal-300"
-            : "text-ink-300 hover:bg-ink-850 hover:text-ink-100",
+            ? "bg-primary-soft text-primary"
+            : "text-muted-foreground hover:bg-secondary hover:text-foreground",
         )
       }
     >
