@@ -68,7 +68,8 @@ The seed creates 1,000 users, 50 projects, memberships, and 5,000 issues. Use on
 | Frontend format | `cd frontend && npm run format:check` |
 | Frontend lint | `cd frontend && npm run lint` |
 | Frontend tests | `cd frontend && npm test` |
-| Frontend build | `cd frontend && npm run build` |
+| Application build | `cd frontend && npm run build` |
+| Standalone docs build | `cd frontend && npm run build:docs` |
 
 ## Embedded Production Build
 

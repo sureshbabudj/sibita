@@ -58,6 +58,9 @@ import { TicketDetailPage } from "@/pages/TicketDetailPage";
 import { TicketsPage } from "@/pages/TicketsPage";
 import type { AuthUser } from "@/types";
 
+const DOCS_URL =
+  (import.meta.env.VITE_DOCS_URL as string | undefined)?.trim() || "/docs";
+
 const DocsPage = lazy(() => import("@/pages/DocsPage"));
 
 const Icon = () => (
@@ -267,7 +270,16 @@ function DeskRoutes() {
         {canManageTeam && (
           <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
         )}
-        <RailIconLink to="/docs" icon={BookOpenIcon} label="Docs" />
+        <a
+          href={DOCS_URL}
+          target={DOCS_URL.startsWith("http") ? "_blank" : undefined}
+          rel={DOCS_URL.startsWith("http") ? "noreferrer" : undefined}
+          title="Docs"
+          aria-label="Docs"
+          className="flex size-9 items-center justify-center rounded-md text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+        >
+          <BookOpenIcon className="size-4" aria-hidden />
+        </a>
       </nav>
 
       <div className="mt-2">
@@ -360,12 +372,16 @@ function DeskRoutes() {
               onClick={() => setSidebarOpen(false)}
             />
           )}
-          <SidebarLink
-            to="/docs"
-            icon={BookOpenIcon}
-            label="Docs"
+          <a
+            href={DOCS_URL}
+            target={DOCS_URL.startsWith("http") ? "_blank" : undefined}
+            rel={DOCS_URL.startsWith("http") ? "noreferrer" : undefined}
             onClick={() => setSidebarOpen(false)}
-          />
+            className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
+          >
+            <BookOpenIcon className="size-4 shrink-0" aria-hidden />
+            <span className="flex-1">Docs</span>
+          </a>
         </div>
 
         <div>

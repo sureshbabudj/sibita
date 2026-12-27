@@ -6,18 +6,28 @@ import {
   ChevronRightIcon,
   FileTextIcon,
   SearchIcon,
+  MoonIcon,
+  SunIcon,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { DocMarkdown } from "./DocMarkdown";
 import { ALL_DOCS, resolveDocHref, searchDocs } from "./loadDocs";
 import type { DocPage } from "./types";
+import { useTheme } from "@/hooks/useTheme";
 
-export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
+export function DocsViewer({
+  isAuthed,
+  standalone = false,
+}: {
+  isAuthed: boolean;
+  standalone?: boolean;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const searchRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
+  const { theme, toggle: toggleTheme } = useTheme();
 
   const routeSlug = decodeURIComponent(
     location.pathname.replace(/^\/docs\/?/, "").replace(/\/$/, ""),
@@ -168,13 +178,32 @@ export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
         </nav>
 
         <div className="mt-6 border-t border-border pt-4">
-          <Link
-            to="/tickets"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
-          >
-            <ArrowLeftIcon className="size-3.5" aria-hidden />
-            {isAuthed ? "Back to workspace" : "Sign in to workspace"}
-          </Link>
+          <div className="flex items-center justify-between gap-3">
+            {!standalone ? (
+              <Link
+                to="/tickets"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              >
+                <ArrowLeftIcon className="size-3.5" aria-hidden />
+                {isAuthed ? "Back to workspace" : "Sign in to workspace"}
+              </Link>
+            ) : (
+              <span className="text-xs text-muted-foreground">Sibita documentation</span>
+            )}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="inline-flex size-8 items-center justify-center rounded-md border border-border bg-card text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+              title={`Switch to ${theme === "dark" ? "light" : "dark"} theme`}
+            >
+              {theme === "dark" ? (
+                <SunIcon className="size-4" aria-hidden />
+              ) : (
+                <MoonIcon className="size-4" aria-hidden />
+              )}
+            </button>
+          </div>
         </div>
       </aside>
 

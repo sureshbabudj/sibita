@@ -2,7 +2,6 @@
 .git
 .gitignore
 .dockerignore
-*.md
 
 # Secrets & local runtime data
 .env
@@ -15,6 +14,8 @@ data/
 # Nested dependencies & local build outputs (rebuilt cleanly inside Docker)
 **/node_modules
 **/dist
+**/build
+**/docs-build
 **/frontend_dist
 **/target
 

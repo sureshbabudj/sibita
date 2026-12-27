@@ -70,7 +70,7 @@ tickets.example.com {
 For native deployment:
 
 1. Build the frontend.
-2. Copy `frontend/dist` into `backend/frontend_dist`.
+2. Copy `frontend/build` into `backend/frontend_dist`.
 3. Build `cargo build --release --locked --bin sibita`.
 4. Run the binary with a writable SQLite directory.
 5. Put the process behind HTTPS.

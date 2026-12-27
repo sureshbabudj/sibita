@@ -1,5 +1,7 @@
 # Stage 1: Build React Frontend
 FROM --platform=$BUILDPLATFORM node:22-alpine AS frontend-builder
+ARG VITE_DOCS_URL=/docs
+ENV VITE_DOCS_URL=$VITE_DOCS_URL
 WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
@@ -17,7 +19,7 @@ RUN mkdir src && echo "pub fn _stub() {}" > src/lib.rs && echo "fn main() {}" > 
     && cargo build --release --locked --bin sibita && rm -rf src
 COPY backend/src ./src
 COPY backend/migrations ./migrations
-COPY --from=frontend-builder /app/frontend/dist ./frontend_dist
+COPY --from=frontend-builder /app/frontend/build ./frontend_dist
 RUN touch src/lib.rs src/main.rs && cargo build --release --locked --bin sibita
 
 # Stage 3: Ultra-minimal Runtime Image (<15 MB)

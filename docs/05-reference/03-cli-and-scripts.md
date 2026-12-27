@@ -22,6 +22,7 @@ order: 3
 | `npm ci` | Install locked dependencies |
 | `npm run dev` | Start Vite |
 | `npm run build` | Type-check and build production assets |
+| `npm run build:docs` | Build the standalone GitHub Pages documentation site |
 | `npm test` | Run Vitest once |
 | `npm run lint` | Run ESLint |
 | `npm run format:check` | Check Prettier formatting |
@@ -42,6 +43,7 @@ order: 3
 | Script | Purpose |
 | --- | --- |
 | `deploy.sh` | Build and run the Docker image with the project's default limits |
+| `scripts/deploy-docs-github-pages.sh` | Build docs and force-push `frontend/docs-build` to `gh-pages` |
 | `scripts/bench-docker.sh` | Run Docker benchmarks |
 | `scripts/loadtest.mjs` | Generate HTTP load |
 | `scripts/export-fixtures.mjs` | Export benchmark fixtures |

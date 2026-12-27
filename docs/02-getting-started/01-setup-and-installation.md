@@ -77,7 +77,7 @@ mkdir -p frontend_dist
 cargo run --release --bin sibita
 ```
 
-The production binary expects `frontend/dist` to be copied or mounted in `backend/frontend_dist` before the Rust build. The Docker build performs this automatically.
+The production binary expects `frontend/build` to be copied or mounted in `backend/frontend_dist` before the Rust build. The Docker build performs this automatically.
 
 ## Create the First Superadmin
 
