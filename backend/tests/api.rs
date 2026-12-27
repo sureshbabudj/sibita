@@ -214,6 +214,49 @@ async fn status_id(env: &TestEnv, key: &str) -> i64 {
 }
 
 #[tokio::test]
+async fn ingest_duplicate_is_idempotent_response() {
+    let env = setup().await;
+    let project_id = sqlx::query("INSERT INTO projects (name) VALUES ('Ingest Test')")
+        .execute(&env.pool)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+    let kind_id = global_kind_id(&env, "bug").await;
+    let status_id = status_id(&env, "new").await;
+    sqlx::query("INSERT INTO project_global_kinds (project_id, kind_id) VALUES (?, ?)")
+        .bind(project_id)
+        .bind(kind_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO project_statuses (project_id, status_id, weight) VALUES (?, ?, 0)")
+        .bind(project_id)
+        .bind(status_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let body = json!({
+        "project_id": project_id,
+        "kind_id": kind_id,
+        "name": "Ada Lovelace",
+        "email": "ada@example.com",
+        "title": "Idempotent ingest",
+        "description": "This submission is sent twice.",
+        "website": ""
+    });
+    let first = post_ingest(&env.app, body.clone(), 91).await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    assert_eq!(read_json(first).await["stored"], true);
+
+    let second = post_ingest(&env.app, body, 91).await;
+    assert_eq!(second.status(), StatusCode::CREATED);
+    let second_json = read_json(second).await;
+    assert_eq!(second_json["status"], "duplicate");
+    assert_eq!(second_json["stored"], false);
+}
+
+#[tokio::test]
 async fn seeded_global_kinds_have_names_and_keys() {
     let env = setup().await;
     // Unauthenticated request rejected.

@@ -11,18 +11,22 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use serde_json::json;
 use std::sync::Arc;
 
 pub async fn ingest_ticket(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Json(payload): Json<IngestPayload>,
-) -> Result<StatusCode, AppError> {
+) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     check_secret(&headers, "x-app-key", &state.app_ingest_key)?;
 
     // Silently accept honeypot hits without storing or notifying.
     if !payload.website.trim().is_empty() {
-        return Ok(StatusCode::CREATED);
+        return Ok((
+            StatusCode::CREATED,
+            Json(json!({"status": "accepted", "stored": false, "reason": "honeypot"})),
+        ));
     }
 
     let (project_name, kind_name) =
@@ -62,7 +66,10 @@ pub async fn ingest_ticket(
         .await?;
 
         if dup_count.0 > 0 {
-            return Err(AppError::TooManyRequests);
+            return Ok((
+                StatusCode::CREATED,
+                Json(json!({"status": "duplicate", "stored": false})),
+            ));
         }
     }
 
@@ -94,5 +101,8 @@ pub async fn ingest_ticket(
         description,
     });
 
-    Ok(StatusCode::CREATED)
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({"status": "accepted", "stored": true})),
+    ))
 }

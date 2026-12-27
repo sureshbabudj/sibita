@@ -122,7 +122,7 @@ The default limit is 50. Results are ordered by priority rank and descending tic
 }
 ```
 
-It returns `201 Created` for accepted and silent honeypot submissions, `429` for duplicate or rate-limited submissions, and `401` for a bad app key. The default IP limiter permits a burst of 10 and replenishes approximately 10 requests per minute.
+Accepted submissions return `201 Created` with `{"status":"accepted","stored":true}`. Repeated submissions return `201 Created` with `{"status":"duplicate","stored":false}`. Honeypot submissions return `201 Created` with `stored:false`. Rate-limited requests return `429`, and bad app keys return `401`. The default IP limiter permits a burst of 10 and replenishes approximately 10 requests per minute.
 
 ## Error Shape
 
@@ -139,6 +139,6 @@ It returns `201 Created` for accepted and silent honeypot submissions, `429` for
 | `403` | Authenticated but forbidden |
 | `404` | Resource not found or outside scope |
 | `409` | Conflict or protected referenced record |
-| `429` | Deduplication or rate limit |
+| `429` | IP or authentication rate limit |
 | `500` | Unexpected database or server failure |
 | `503` | Backpressure or service unavailable |

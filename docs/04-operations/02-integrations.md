@@ -38,7 +38,7 @@ curl -X POST https://tickets.example.com/ingest \
 
 Public submissions always receive `normal` priority and the project's default status.
 
-The request is deduplicated by project, email, title, and description within five minutes. It also passes IP rate limiting and a hidden honeypot check. The default limiter allows a burst of 10 requests and replenishes 1 token every 6 seconds.
+The request is deduplicated by project, email, title, and description within five minutes. Duplicate submissions return `201 Created` with `{"status":"duplicate","stored":false}`. They also pass IP rate limiting and a hidden honeypot check. The default limiter allows a burst of 10 requests and replenishes 1 token every 6 seconds.
 
 ## Discord
 
