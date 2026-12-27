@@ -71,7 +71,7 @@ BOOTSTRAP_ADMIN_USERNAME=admin
 BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-strong-password
 ```
 
-Bootstrap runs only when the `users` table is empty. Remove `BOOTSTRAP_ADMIN_PASSWORD` after the account is created. The published distroless image does not include a shell or bootstrap CLI.
+Bootstrap runs only when the `users` table is empty. Remove all three `BOOTSTRAP_ADMIN_*` variables together after the account is created (removing only the password causes startup to fail). The published distroless image does not include a shell or bootstrap CLI.
 
 ## Deploy with Coolify
 

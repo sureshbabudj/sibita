@@ -88,7 +88,7 @@ async fn main() {
                 tracing::info!(
                     user_id = uid,
                     email = %email,
-                    "bootstrapped initial superadmin; remove BOOTSTRAP_ADMIN_PASSWORD from env"
+                    "bootstrapped initial superadmin; remove all BOOTSTRAP_ADMIN_* vars from env"
                 );
             } else {
                 tx.rollback().await.ok();
