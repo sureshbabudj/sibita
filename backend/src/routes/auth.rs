@@ -3,7 +3,7 @@ use crate::{
     auth::{
         self, build_session_cookie, canonical_email, check_origin, clean_username,
         clear_session_cookie, client_ip, generate_token, hash_password, hash_token, request_id,
-        require_auth, unix_now, validate_password, verify_password, SESSION_TTL_SECS,
+        require_auth, unix_now, validate_password, verify_password,
     },
     db,
     error::AppError,
@@ -80,11 +80,12 @@ pub async fn login(
     let email = canonical_email(&body.email).unwrap_or_default();
 
     // Rate-limit strictly before Argon2id / semaphore acquisition.
-    state.auth_limiter.check_and_record(&format!("ip:{ip}"))?;
+    state.settings.auth_limiter.check(&format!("ip:{ip}"))?;
     if !email.is_empty() {
         state
+            .settings
             .auth_limiter
-            .check_and_record(&format!("email:{email}"))?;
+            .check(&format!("email:{email}"))?;
     }
 
     if email.is_empty() || body.password.is_empty() {
@@ -139,7 +140,8 @@ pub async fn login(
     let raw_token = generate_token()?;
     let token_hash = hash_token(&raw_token);
     let now = unix_now();
-    let expires_at = now + SESSION_TTL_SECS;
+    let session_ttl_secs = state.settings.snapshot().session_ttl_secs();
+    let expires_at = now + session_ttl_secs;
 
     let mut tx = db::begin_immediate(&state.write_db).await?;
     sqlx::query(
@@ -180,7 +182,7 @@ pub async fn login(
     );
     resp.headers_mut().insert(
         header::SET_COOKIE,
-        build_session_cookie(&raw_token, state.cookie_secure),
+        build_session_cookie(&raw_token, state.cookie_secure, session_ttl_secs),
     );
     Ok(resp)
 }

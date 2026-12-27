@@ -17,9 +17,6 @@ use axum::{
 use sqlx::{FromRow, QueryBuilder};
 use std::sync::Arc;
 
-const DEFAULT_LIST_LIMIT: u32 = 500;
-const MAX_LIST_LIMIT: u32 = 500;
-
 const TICKET_SELECT: &str = "SELECT t.id, t.project_id, p.name AS project_name,
         t.kind_id, k.name AS kind_name, k.key AS kind_key,
         t.status_id, s.name AS status_name, s.key AS status_key,
@@ -84,12 +81,8 @@ pub async fn list_tickets(
         qb.push(" AND t.id < ").push_bind(before_id);
     }
 
-    let limit = i64::from(
-        params
-            .limit
-            .unwrap_or(DEFAULT_LIST_LIMIT)
-            .clamp(1, MAX_LIST_LIMIT),
-    );
+    let max_limit = state.settings.snapshot().max_list_limit;
+    let limit = i64::from(params.limit.unwrap_or(max_limit).clamp(1, max_limit));
     qb.push(" ORDER BY t.priority_rank ASC, t.id DESC LIMIT ")
         .push_bind(limit);
 

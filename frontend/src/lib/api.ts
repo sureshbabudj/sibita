@@ -1,4 +1,5 @@
 import type {
+  AppSettings,
   AuditEventView,
   AuthUser,
   CreatedInvitation,
@@ -9,6 +10,7 @@ import type {
   LocalKindInput,
   LocalStatusInput,
   PreviewInvitation,
+  ProjectCardsResponse,
   ProjectMember,
   ProjectRecord,
   ProjectRole,
@@ -350,6 +352,19 @@ export const api = {
     });
   },
 
+  // --- Global Settings ---
+  getSettings(): Promise<AppSettings> {
+    return request<AppSettings>("/api/settings");
+  },
+
+  updateSettings(settings: AppSettings): Promise<AppSettings> {
+    return request<AppSettings>("/api/settings", {
+      method: "PUT",
+      headers: jsonHeaders(),
+      body: JSON.stringify(settings),
+    });
+  },
+
   // --- Integrations ---
   listGlobalIntegrations(): Promise<IntegrationRecord[]> {
     return request<IntegrationRecord[]>("/api/integrations");
@@ -405,6 +420,22 @@ export const api = {
   // --- Projects ---
   listProjects(): Promise<ProjectRecord[]> {
     return request<ProjectRecord[]>("/api/projects");
+  },
+
+  listProjectCards(params: {
+    limit?: number;
+    offset?: number;
+    q?: string;
+    recentIds?: number[];
+  }): Promise<ProjectCardsResponse> {
+    const qs = new URLSearchParams();
+    if (params.limit != null) qs.set("limit", String(params.limit));
+    if (params.offset != null) qs.set("offset", String(params.offset));
+    if (params.q?.trim()) qs.set("q", params.q.trim());
+    if (params.recentIds && params.recentIds.length > 0) {
+      qs.set("recent_ids", params.recentIds.slice(0, 100).join(","));
+    }
+    return request<ProjectCardsResponse>(`/api/projects/cards?${qs.toString()}`);
   },
 
   createProject(payload: {

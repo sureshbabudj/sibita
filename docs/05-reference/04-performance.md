@@ -31,17 +31,32 @@ Sibita is optimized for low memory and small deployments, not distributed throug
 
 ## Measured Docker Profiles
 
-| Profile | Peak memory | Throughput | Key result |
-| --- | ---: | ---: | --- |
-| `64 MiB`, `0.5 CPU`, 200 VUs | 33.79 MiB | 385.4 req/s | Zero OOMs and zero HTTP 500s |
-| `128 MiB`, `1 CPU`, 200 VUs | 33.88 MiB | 776.7 req/s | Zero HTTP 500s |
-| `128 MiB`, `1 CPU`, 400 VUs | 40.30 MiB | 857.2 req/s | No OOM under the benchmark |
-| `80 MiB`, `1 CPU`, 1,000 VUs | 61.90 MiB | 822.4 req/s | Survives close to the hard memory ceiling |
-| `80 MiB`, `1 CPU`, 1,500 VUs | OOM above 80 MiB | N/A | Container killed |
+Latest run (single-binary `sibita-bench` `linux/arm64` image: `14.74 MB` unpacked / `3.49 MB` compressed, after replacing `tower_governor` with direct `governor` `0.10.4` + `RwLock<Arc<...>>` live settings and gating `Notifier::enqueue` behind an `AtomicBool`):
+
+| Profile | Peak / Avg memory | Throughput | Net errs / 5xx | Key result |
+| --- | ---: | ---: | ---: | --- |
+| `64 MiB`, `0.5 CPU`, 200 VUs (60s) | 33.17 MiB | 368.5 req/s | 0 / 3 (`503`) | `logs=1`, `notifier_drops=0`, zero OOMs / 500s |
+| `128 MiB`, `1 CPU`, 200 VUs (60s) | 33.69 / 16.70 MiB | 758.4 req/s | 0 / 7 (`503`) | `ticket_details` p50 `276.8 ms`, `create_ticket` p50 `180.8 ms` |
+| `128 MiB`, `1 CPU`, 400 VUs (30s) | 38.64 / 24.21 MiB | 814.3 req/s | 133 / 6 (`503`) | Zero OOMs; CPU-bound at `100.3%` |
+| `80 MiB`, `1 CPU`, 1,000 VUs (30s) | 45.42–56.23 / 42.18–43.42 MiB | 813.3–841.5 req/s | 397–629 / 5–8 (`503`) | Zero OOMs, zero HTTP 500s |
+| `80 MiB`, `1 CPU`, 1,425 VUs (30s) | 74.95 MiB | 810.2 req/s | — | Highest verified sustained 30s run (`OOMKilled=false`, exit `0`) |
+| `80 MiB`, `1 CPU`, 1,499 VUs (20s / 30s) | 63.11 / 77.78 MiB | 841.8 req/s (20s) | — | Survives 20s (`1,498` hit `79.98 MiB`); OOMs at 30s (`exit=137`) |
+| `80 MiB`, `1 CPU`, 1,500 VUs (30s) | OOM above 80 MiB (74.01 MiB last sample) | N/A | OOM | Container killed (`OOMKilled=true`, exit `137`) |
+
+Notifier fix verification (`64 MiB / 0.5 CPU / 200 VUs / 60s`): `notifier_drops` fell from `~2,000` to `0` (`logs=1`, only `Sibita listening`), while throughput remained `368.5 req/s` vs the pre-integrations `385.4 req/s` baseline (showing the remaining `~4.4%` difference is not caused by notifier queue spam).
+
+Because Argon2id reserves `~19 MiB` during a concurrent `login`/`change_password` hash, peak RAM fluctuates by ~`18 MiB` depending on whether a hash coincides with peak socket buffers (e.g., `1,375` VUs peaked at `59.07 MiB` vs `1,400` VUs at `76.81 MiB`). `1,425` VUs is the highest verified 30s non-OOM run; `1,375` VUs leaves ~`21 MiB` of headroom.
 
 The benchmark used an expanded issue-management workload and disabled Discord delivery.
 
 The practical ceiling for consistently responsive interactions was approximately 200–350 continuously hammering clients on a 1 CPU host. Human traffic is substantially less concentrated, but hardware, data volume, and workload distributions should be measured for the deployment.
+
+## Rate Limiter Trade-off
+
+Ingest, auth, and invite rate limiters use direct `governor` (`DefaultKeyedRateLimiter`, lock-free per-key `AtomicU64` CAS) wrapped in `RwLock<Arc<...>>` for zero-restart updates via `/settings`.
+
+- Changing a rate or burst setting swaps in a fresh limiter instance and resets active per-key buckets for that limiter (accepted trade-off for rare superadmin config changes; untouched limiters are not reset).
+- `retain_recent()` and `shrink_to_fit()` run on all three limiters inside the 300 s maintenance loop.
 
 ## Optimization Evidence
 

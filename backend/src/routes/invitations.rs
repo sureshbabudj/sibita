@@ -3,7 +3,7 @@ use crate::{
     auth::{
         canonical_email, check_origin, clean_username, client_ip, generate_token, hash_password,
         hash_token, request_id, require_auth, require_project_role, unix_now, validate_password,
-        Role, INVITE_TTL_SECS,
+        Role,
     },
     db,
     error::AppError,
@@ -130,7 +130,7 @@ pub async fn create_invitation(
     let raw_token = generate_token()?;
     let token_hash = hash_token(&raw_token);
     let now = unix_now();
-    let expires_at = now + INVITE_TTL_SECS;
+    let expires_at = now + state.settings.snapshot().invite_ttl_secs();
 
     let mut tx = db::begin_immediate(&state.write_db).await?;
     let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
@@ -243,7 +243,7 @@ pub async fn preview_invitation(
 ) -> Result<Response, AppError> {
     check_origin(&headers, &state.allowed_origins)?;
     let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
-    state.invite_limiter.check_and_record(&format!("ip:{ip}"))?;
+    state.settings.invite_limiter.check(&format!("ip:{ip}"))?;
 
     let token_hash = hash_token(body.token.trim());
     let now = unix_now();
@@ -287,7 +287,7 @@ pub async fn accept_invitation(
 ) -> Result<Response, AppError> {
     check_origin(&headers, &state.allowed_origins)?;
     let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
-    state.invite_limiter.check_and_record(&format!("ip:{ip}"))?;
+    state.settings.invite_limiter.check(&format!("ip:{ip}"))?;
     let req_id = request_id(&headers);
 
     let token_hash = hash_token(body.token.trim());

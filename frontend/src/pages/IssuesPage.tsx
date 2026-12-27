@@ -354,7 +354,7 @@ export function IssuesPage({
               }
               role="tab"
               aria-selected="false"
-              className="inline-flex items-center gap-1.5 rounded-sm px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
             >
               <Columns3Icon className="size-3.5" aria-hidden />
               Board
@@ -363,7 +363,7 @@ export function IssuesPage({
               to="/issues"
               role="tab"
               aria-selected="true"
-              className="inline-flex items-center gap-1.5 rounded-sm bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground"
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
               <ListIcon className="size-3.5" aria-hidden />
               All Issues
@@ -395,7 +395,7 @@ export function IssuesPage({
                 className={cn(
                   "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors",
                   smartView === key
-                    ? "border-primary/30 bg-primary-soft text-primary"
+                    ? "border-primary bg-primary text-primary-foreground shadow-sm"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -418,7 +418,7 @@ export function IssuesPage({
               className={cn(
                 "inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium transition-colors",
                 layout === "table"
-                  ? "bg-secondary text-foreground"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -432,7 +432,7 @@ export function IssuesPage({
               className={cn(
                 "inline-flex items-center gap-1 rounded-sm px-2 py-1 text-xs font-medium transition-colors",
                 layout === "triage"
-                  ? "bg-secondary text-foreground"
+                  ? "bg-primary text-primary-foreground shadow-sm"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -577,8 +577,8 @@ export function IssuesPage({
                   className={cn(
                     "flex w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
                     sortBy === key
-                      ? "bg-signal-500/12 font-medium text-signal-300"
-                      : "text-ink-200 hover:bg-ink-850",
+                        ? "bg-primary text-primary-foreground"
+                        : "text-foreground hover:bg-accent hover:text-accent-foreground",
                   )}
                 >
                   {label}

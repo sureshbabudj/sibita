@@ -147,6 +147,7 @@ pub async fn update_global_integration(
     .bind(config.to_string())
     .execute(&state.write_db)
     .await?;
+    state.notifier.refresh_active(&state.read_db).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -265,6 +266,7 @@ pub async fn update_project_integration(
     .bind(config.to_string())
     .execute(&state.write_db)
     .await?;
+    state.notifier.refresh_active(&state.read_db).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -316,8 +318,9 @@ pub async fn test_project_integration(
         title: "Integration test".to_string(),
         description: "This is a test notification from Sibita.".to_string(),
     };
+    let timeout_secs = state.settings.snapshot().webhook_timeout_secs;
     let http = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
         .map_err(|error| AppError::bad_request(error.to_string()))?;
     test_integration_delivery(&http, &provider, &config, &item)

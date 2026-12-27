@@ -178,6 +178,38 @@ function mockFetch({
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (url.pathname === "/api/projects/cards" && method === "GET") {
+      return new Response(
+        JSON.stringify({
+          items: projects.map((p) => ({
+            id: p.id,
+            name: p.name,
+            created_at: p.created_at,
+            kind_count: p.kinds.length,
+            status_count: p.statuses.length,
+            open_count: 1,
+            done_count: 0,
+            active_count: 0,
+            new_count: 1,
+            high_open_count: 0,
+            total_tickets: 1,
+            resolved_pct: 0,
+            health: "triage",
+            member_count: 1,
+            member_samples: ["admin"],
+          })),
+          total: projects.length,
+          has_more: false,
+          portfolio: {
+            total_projects: projects.length,
+            on_track: 0,
+            needs_triage: projects.length,
+            high_priority: 0,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
     if (url.pathname === "/api/projects" && method === "GET") {
       return new Response(JSON.stringify(projects), {
         status: 200,

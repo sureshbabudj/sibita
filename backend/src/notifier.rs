@@ -7,6 +7,10 @@ use lettre::{
 use reqwest::Url;
 use serde_json::json;
 use sqlx::SqlitePool;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
 use tokio::sync::mpsc;
 
 const DISCORD_CONTENT_LIMIT: usize = 2000;
@@ -28,11 +32,17 @@ pub struct TicketNotification {
 #[derive(Clone)]
 pub struct Notifier {
     tx: Option<mpsc::Sender<TicketNotification>>,
+    has_fallback_discord: bool,
+    active: Arc<AtomicBool>,
 }
 
 impl Notifier {
     pub fn disabled() -> Self {
-        Self { tx: None }
+        Self {
+            tx: None,
+            has_fallback_discord: false,
+            active: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     /// Spawns a bounded background worker that drains remaining notifications on shutdown.
@@ -41,6 +51,8 @@ impl Notifier {
         http: reqwest::Client,
         db: SqlitePool,
     ) -> (Self, Option<tokio::task::JoinHandle<()>>) {
+        let has_fallback_discord = webhook.is_some();
+        let active = Arc::new(AtomicBool::new(has_fallback_discord));
         let (tx, mut rx) = mpsc::channel::<TicketNotification>(NOTIFY_QUEUE_CAPACITY);
         let worker_db = db.clone();
         let worker_http = http.clone();
@@ -52,13 +64,47 @@ impl Notifier {
             }
         });
 
-        (Self { tx: Some(tx) }, Some(handle))
+        (
+            Self {
+                tx: Some(tx),
+                has_fallback_discord,
+                active,
+            },
+            Some(handle),
+        )
+    }
+
+    /// Recomputes whether any outbound integration is enabled (called on startup and integration writes).
+    pub async fn refresh_active(&self, db: &SqlitePool) {
+        if self.has_fallback_discord {
+            self.active.store(true, Ordering::Release);
+            return;
+        }
+        let exists = sqlx::query_as::<_, (i64,)>(
+            "SELECT EXISTS(
+                SELECT 1 FROM global_integrations WHERE enabled != 0
+                UNION ALL
+                SELECT 1 FROM project_integrations WHERE mode = 'override' AND enabled != 0
+            )",
+        )
+        .fetch_one(db)
+        .await;
+        match exists {
+            Ok((flag,)) => self.active.store(flag != 0, Ordering::Release),
+            Err(err) => {
+                tracing::warn!(error = %err, "failed to refresh integration active flag");
+                self.active.store(true, Ordering::Release);
+            }
+        }
     }
 
     pub fn enqueue(&self, notification: TicketNotification) {
         let Some(tx) = &self.tx else {
             return;
         };
+        if !self.active.load(Ordering::Acquire) {
+            return;
+        }
         if let Err(err) = tx.try_send(notification) {
             tracing::warn!(error = %err, "dropping discord notification; queue full or closed");
         }

@@ -13,6 +13,17 @@ export interface IntegrationRecord {
   config: Record<string, unknown>;
 }
 
+export interface AppSettings {
+  ingest_rate_period_seconds: number;
+  ingest_rate_burst_size: number;
+  ingest_dedupe_minutes: number;
+  session_ttl_days: number;
+  invite_ttl_days: number;
+  login_rate_max_per_min: number;
+  max_list_limit: number;
+  webhook_timeout_secs: number;
+}
+
 export interface MembershipView {
   project_id: number;
   project_name: string;
@@ -130,6 +141,38 @@ export interface ProjectRecord {
   kinds: KindRecord[];
   statuses: ProjectStatus[];
   created_at: string;
+}
+
+export interface ProjectCardRecord {
+  id: number;
+  name: string;
+  created_at: string;
+  kind_count: number;
+  status_count: number;
+  open_count: number;
+  done_count: number;
+  active_count: number;
+  new_count: number;
+  high_open_count: number;
+  total_tickets: number;
+  resolved_pct: number;
+  health: "on_track" | "triage" | "high";
+  member_count: number;
+  member_samples: string[];
+}
+
+export interface PortfolioHealth {
+  total_projects: number;
+  on_track: number;
+  needs_triage: number;
+  high_priority: number;
+}
+
+export interface ProjectCardsResponse {
+  items: ProjectCardRecord[];
+  total: number;
+  has_more: boolean;
+  portfolio: PortfolioHealth;
 }
 
 export interface Ticket {

@@ -22,6 +22,7 @@ import {
   RefreshCwIcon,
   SearchIcon,
   SettingsIcon,
+  SlidersHorizontalIcon,
   SunIcon,
   TagIcon,
   UsersIcon,
@@ -61,6 +62,7 @@ import { NewProjectPage } from "@/pages/NewProjectPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
 import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
+import { SettingsPage } from "@/pages/SettingsPage";
 import { StatusesPage } from "@/pages/StatusesPage";
 import { TeamPage } from "@/pages/TeamPage";
 import { TicketDetailPage } from "@/pages/TicketDetailPage";
@@ -135,6 +137,7 @@ function pageTitle(pathname: string): string {
   if (pathname.startsWith("/kinds")) return "Kinds";
   if (pathname.startsWith("/statuses")) return "Statuses";
   if (pathname.startsWith("/integrations")) return "Integrations";
+  if (pathname.startsWith("/settings")) return "Settings";
   if (pathname.startsWith("/team")) return "Team & Access";
   if (pathname.startsWith("/account")) return "Account";
   return "Board";
@@ -362,6 +365,9 @@ function DeskRoutes() {
         {user.is_superadmin && (
           <RailIconLink to="/integrations" icon={CableIcon} label="Integrations" />
         )}
+        {user.is_superadmin && (
+          <RailIconLink to="/settings" icon={SlidersHorizontalIcon} label="Settings" />
+        )}
         {canManageTeam && (
           <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
         )}
@@ -464,6 +470,14 @@ function DeskRoutes() {
               to="/integrations"
               icon={CableIcon}
               label="Integrations"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
+          {user.is_superadmin && (
+            <SidebarLink
+              to="/settings"
+              icon={SlidersHorizontalIcon}
+              label="Settings"
               onClick={() => setSidebarOpen(false)}
             />
           )}
@@ -691,9 +705,7 @@ function DeskRoutes() {
               path="/projects"
               element={
                 <ProjectsPage
-                  projects={sortedProjects}
-                  tickets={roster}
-                  loading={projectsQuery.isLoading}
+                  recentIds={recentIds}
                   onSelectProject={recordProject}
                 />
               }
@@ -754,6 +766,10 @@ function DeskRoutes() {
             <Route
               path="/integrations"
               element={<IntegrationsPage user={user} />}
+            />
+            <Route
+              path="/settings"
+              element={<SettingsPage user={user} />}
             />
             <Route
               path="/team"

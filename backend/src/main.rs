@@ -1,9 +1,10 @@
 use sibita::{
-    auth::{self, BoundedLimiter},
+    auth,
     build_app,
     config::Config,
     db,
     notifier::Notifier,
+    settings::{AppSettings, RuntimeSettings},
     AppState,
 };
 use std::{net::SocketAddr, sync::Arc, time::Duration};
@@ -105,9 +106,13 @@ async fn main() {
         .expect("Failed to build HTTP client");
 
     let (notifier, notifier_task) = Notifier::spawn(cfg.discord_webhook, http, pools.read.clone());
+    notifier.refresh_active(&pools.read).await;
 
     // Precompute dummy hash once at startup using the exact same Argon2id params.
     let dummy_password_hash = auth::compute_dummy_hash();
+    let default_settings =
+        AppSettings::from_defaults(cfg.ingest_rate_period_seconds, cfg.ingest_rate_burst_size);
+    let settings = RuntimeSettings::load_from_db(&pools.read, default_settings).await;
 
     let state = Arc::new(AppState {
         write_db: pools.write.clone(),
@@ -119,10 +124,7 @@ async fn main() {
         trust_proxy_headers: cfg.trust_proxy_headers,
         password_hash_limit,
         dummy_password_hash,
-        auth_limiter: BoundedLimiter::default(),
-        invite_limiter: BoundedLimiter::default(),
-        ingest_rate_period_seconds: cfg.ingest_rate_period_seconds,
-        ingest_rate_burst_size: cfg.ingest_rate_burst_size,
+        settings,
     });
 
     let (app, prune_limiter) = build_app(Arc::clone(&state));

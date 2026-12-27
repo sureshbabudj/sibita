@@ -9,25 +9,18 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use std::{
-    collections::HashMap,
     net::SocketAddr,
-    sync::{Arc, Mutex},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    sync::Arc,
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tokio::sync::Semaphore;
 
 pub const SESSION_COOKIE_NAME: &str = "sibita_session";
-pub const SESSION_TTL_SECS: i64 = 7 * 24 * 60 * 60;
-pub const INVITE_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 
 // OWASP minimum Argon2id params (~19 MiB RAM, 2 iterations, 1 lane).
 pub const ARGON2_M_COST_KIB: u32 = 19 * 1024;
 pub const ARGON2_T_COST: u32 = 2;
 pub const ARGON2_P_COST: u32 = 1;
-
-const LOGIN_LIMIT_MAX_ENTRIES: usize = 2048;
-const LOGIN_LIMIT_WINDOW: Duration = Duration::from_secs(60);
-const LOGIN_LIMIT_MAX_PER_KEY: u32 = 10;
 
 pub fn unix_now() -> i64 {
     SystemTime::now()
@@ -261,10 +254,10 @@ pub fn extract_session_token(headers: &HeaderMap) -> Option<String> {
     None
 }
 
-pub fn build_session_cookie(token: &str, secure: bool) -> HeaderValue {
+pub fn build_session_cookie(token: &str, secure: bool, max_age_secs: i64) -> HeaderValue {
     let secure_attr = if secure { "; Secure" } else { "" };
     let val = format!(
-        "{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={SESSION_TTL_SECS}{secure_attr}"
+        "{SESSION_COOKIE_NAME}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age_secs}{secure_attr}"
     );
     HeaderValue::from_str(&val).expect("valid cookie header")
 }
@@ -409,51 +402,6 @@ pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: boo
     }
     peer.map(|addr| addr.ip().to_string())
         .unwrap_or_else(|| "unknown".into())
-}
-
-/// Bounded TTL rate limiter keyed by attacker-controlled strings (IP, email, invite attempts).
-#[derive(Clone, Default)]
-pub struct BoundedLimiter {
-    entries: Arc<Mutex<HashMap<String, (u32, Instant)>>>,
-}
-
-impl BoundedLimiter {
-    pub fn check_and_record(&self, key: &str) -> Result<(), AppError> {
-        let now = Instant::now();
-        let mut map = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-
-        if map.len() >= LOGIN_LIMIT_MAX_ENTRIES {
-            map.retain(|_, (_, exp)| *exp > now);
-            if map.len() >= LOGIN_LIMIT_MAX_ENTRIES {
-                return Err(AppError::RateLimited);
-            }
-        }
-
-        let entry = map
-            .entry(key.to_string())
-            .or_insert((0, now + LOGIN_LIMIT_WINDOW));
-        if entry.1 <= now {
-            *entry = (0, now + LOGIN_LIMIT_WINDOW);
-        }
-        if entry.0 >= LOGIN_LIMIT_MAX_PER_KEY {
-            return Err(AppError::RateLimited);
-        }
-        entry.0 += 1;
-        Ok(())
-    }
-
-    pub fn prune(&self) {
-        let now = Instant::now();
-        let mut map = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        map.retain(|_, (_, exp)| *exp > now);
-        map.shrink_to_fit();
-    }
 }
 
 #[cfg(test)]

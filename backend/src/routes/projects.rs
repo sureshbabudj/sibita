@@ -12,12 +12,15 @@ use crate::{
     AppState,
 };
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 #[derive(Debug, Serialize)]
 pub struct ProjectMemberView {
@@ -143,6 +146,49 @@ async fn replace_project_statuses(
     Ok(())
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ProjectCardsQuery {
+    pub limit: Option<u32>,
+    pub offset: Option<u32>,
+    pub q: Option<String>,
+    pub recent_ids: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProjectCardView {
+    pub id: i64,
+    pub name: String,
+    pub created_at: String,
+    pub kind_count: i64,
+    pub status_count: i64,
+    pub open_count: i64,
+    pub done_count: i64,
+    pub active_count: i64,
+    pub new_count: i64,
+    pub high_open_count: i64,
+    pub total_tickets: i64,
+    pub resolved_pct: i64,
+    pub health: &'static str,
+    pub member_count: i64,
+    pub member_samples: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PortfolioHealthView {
+    pub total_projects: i64,
+    pub on_track: i64,
+    pub needs_triage: i64,
+    pub high_priority: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProjectCardsResponse {
+    pub items: Vec<ProjectCardView>,
+    pub total: i64,
+    pub has_more: bool,
+    pub portfolio: PortfolioHealthView,
+}
+
 pub async fn list_projects(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -156,6 +202,299 @@ pub async fn list_projects(
     Ok(Json(
         db::list_projects_with_kinds(&state.read_db, only_for).await?,
     ))
+}
+
+/// Paginated project cards with aggregated ticket counts, health, and member samples.
+/// Executes a fixed small number of batched SQL queries per page (no N+1 per project).
+pub async fn list_project_cards(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(query): Query<ProjectCardsQuery>,
+) -> Result<Json<ProjectCardsResponse>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+    let limit = query.limit.unwrap_or(10).clamp(1, 50) as usize;
+    let offset = query.offset.unwrap_or(0) as usize;
+    let search = query
+        .q
+        .as_deref()
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty());
+
+    let recent_rank: HashMap<i64, usize> = query
+        .recent_ids
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .filter_map(|s| s.trim().parse::<i64>().ok())
+        .filter(|id| *id > 0)
+        .take(100)
+        .enumerate()
+        .map(|(idx, id)| (id, idx))
+        .collect();
+
+    // 1. Lightweight list of all accessible projects (id, name, created_at).
+    let mut base_rows: Vec<(i64, String, String)> = if user.is_superadmin {
+        sqlx::query_as("SELECT id, name, created_at FROM projects ORDER BY name COLLATE NOCASE ASC, id ASC")
+            .fetch_all(&state.read_db)
+            .await?
+    } else {
+        sqlx::query_as(
+            "SELECT p.id, p.name, p.created_at
+             FROM projects p
+             JOIN project_members pm ON pm.project_id = p.id
+             WHERE pm.user_id = ?
+             ORDER BY p.name COLLATE NOCASE ASC, p.id ASC",
+        )
+        .bind(user.id)
+        .fetch_all(&state.read_db)
+        .await?
+    };
+
+    // 2. Single GROUP BY portfolio health query across accessible projects.
+    let portfolio_rows: Vec<(i64, i64, i64)> = if user.is_superadmin {
+        sqlx::query_as(
+            "SELECT t.project_id,
+                    SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                                  AND lower(s.key) IN ('new', 'backlog', 'waitlist') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                                  AND t.priority = 'high' THEN 1 ELSE 0 END)
+             FROM tickets t
+             JOIN statuses s ON s.id = t.status_id
+             GROUP BY t.project_id",
+        )
+        .fetch_all(&state.read_db)
+        .await?
+    } else {
+        sqlx::query_as(
+            "SELECT t.project_id,
+                    SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                                  AND lower(s.key) IN ('new', 'backlog', 'waitlist') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                                  AND t.priority = 'high' THEN 1 ELSE 0 END)
+             FROM tickets t
+             JOIN statuses s ON s.id = t.status_id
+             JOIN project_members pm ON pm.project_id = t.project_id
+             WHERE pm.user_id = ?
+             GROUP BY t.project_id",
+        )
+        .bind(user.id)
+        .fetch_all(&state.read_db)
+        .await?
+    };
+    let mut health_map: HashMap<i64, (i64, i64)> = HashMap::new();
+    for (pid, newly, high_open) in portfolio_rows {
+        health_map.insert(pid, (newly, high_open));
+    }
+    let mut on_track = 0i64;
+    let mut needs_triage = 0i64;
+    let mut high_priority = 0i64;
+    for (pid, _, _) in &base_rows {
+        let (newly, high_open) = health_map.get(pid).copied().unwrap_or((0, 0));
+        if high_open > 0 {
+            high_priority += 1;
+        } else if newly > 0 {
+            needs_triage += 1;
+        } else {
+            on_track += 1;
+        }
+    }
+    let portfolio = PortfolioHealthView {
+        total_projects: base_rows.len() as i64,
+        on_track,
+        needs_triage,
+        high_priority,
+    };
+
+    // Apply search filter & most-recently-used ordering before slicing the page.
+    if let Some(ref q) = search {
+        base_rows.retain(|(id, name, _)| {
+            name.to_lowercase().contains(q) || id.to_string().contains(q)
+        });
+    }
+    if !recent_rank.is_empty() {
+        base_rows.sort_by(|a, b| match (recent_rank.get(&a.0), recent_rank.get(&b.0)) {
+            (Some(ra), Some(rb)) => ra.cmp(rb),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => std::cmp::Ordering::Equal,
+        });
+    }
+
+    let total = base_rows.len() as i64;
+    let page_rows: Vec<(i64, String, String)> = base_rows
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .collect();
+    let has_more = (offset + page_rows.len()) < total as usize;
+
+    if page_rows.is_empty() {
+        return Ok(Json(ProjectCardsResponse {
+            items: Vec::new(),
+            total,
+            has_more,
+            portfolio,
+        }));
+    }
+
+    let ids: Vec<i64> = page_rows.iter().map(|r| r.0).collect();
+
+    // 3. Ticket breakdown for ONLY the current page (<= 10 projects).
+    let mut ticket_qb = sqlx::QueryBuilder::new(
+        "SELECT t.project_id,
+                COUNT(*),
+                SUM(CASE WHEN lower(s.key) IN ('done', 'resolved') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                              AND lower(s.key) NOT IN ('new', 'backlog', 'waitlist') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                              AND lower(s.key) IN ('new', 'backlog', 'waitlist') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled') THEN 1 ELSE 0 END),
+                SUM(CASE WHEN lower(s.key) NOT IN ('done', 'resolved', 'rejected', 'canceled', 'cancelled')
+                              AND t.priority = 'high' THEN 1 ELSE 0 END)
+         FROM tickets t
+         JOIN statuses s ON s.id = t.status_id
+         WHERE t.project_id IN (",
+    );
+    let mut sep = ticket_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") GROUP BY t.project_id");
+    let ticket_rows: Vec<(i64, i64, i64, i64, i64, i64, i64)> = ticket_qb
+        .build_query_as()
+        .fetch_all(&state.read_db)
+        .await?;
+    let mut ticket_map: HashMap<i64, (i64, i64, i64, i64, i64, i64)> = HashMap::new();
+    for (pid, tot, done, active, newly, open, high_open) in ticket_rows {
+        ticket_map.insert(pid, (tot, done, active, newly, open, high_open));
+    }
+
+    // 4. Member counts + up to 2 sample usernames for ONLY the current page.
+    let mut mc_qb = sqlx::QueryBuilder::new(
+        "SELECT pm.project_id, COUNT(*)
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id AND u.is_active = 1
+         WHERE pm.project_id IN (",
+    );
+    let mut sep = mc_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") GROUP BY pm.project_id");
+    let mc_rows: Vec<(i64, i64)> = mc_qb.build_query_as().fetch_all(&state.read_db).await?;
+    let member_counts: HashMap<i64, i64> = mc_rows.into_iter().collect();
+
+    let mut ms_qb = sqlx::QueryBuilder::new(
+        "SELECT project_id, username FROM (
+            SELECT pm.project_id, u.username,
+                   ROW_NUMBER() OVER (PARTITION BY pm.project_id ORDER BY u.username COLLATE NOCASE ASC) AS rn
+            FROM project_members pm
+            JOIN users u ON u.id = pm.user_id AND u.is_active = 1
+            WHERE pm.project_id IN (",
+    );
+    let mut sep = ms_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(")) WHERE rn <= 2 ORDER BY project_id ASC, rn ASC");
+    let ms_rows: Vec<(i64, String)> = ms_qb.build_query_as().fetch_all(&state.read_db).await?;
+    let mut member_samples: HashMap<i64, Vec<String>> = HashMap::new();
+    for (pid, uname) in ms_rows {
+        member_samples.entry(pid).or_default().push(uname);
+    }
+
+    // 5. Status & Kind counts for ONLY the current page.
+    let mut st_qb = sqlx::QueryBuilder::new(
+        "SELECT project_id, COUNT(*) FROM project_statuses WHERE project_id IN (",
+    );
+    let mut sep = st_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") GROUP BY project_id");
+    let status_counts: HashMap<i64, i64> = st_qb
+        .build_query_as()
+        .fetch_all(&state.read_db)
+        .await?
+        .into_iter()
+        .collect();
+
+    let mut gk_qb = sqlx::QueryBuilder::new(
+        "SELECT project_id, COUNT(*) FROM project_global_kinds WHERE project_id IN (",
+    );
+    let mut sep = gk_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") GROUP BY project_id");
+    let gk_counts: HashMap<i64, i64> = gk_qb
+        .build_query_as()
+        .fetch_all(&state.read_db)
+        .await?
+        .into_iter()
+        .collect();
+
+    let mut lk_qb = sqlx::QueryBuilder::new(
+        "SELECT project_id, COUNT(*) FROM kinds WHERE project_id IN (",
+    );
+    let mut sep = lk_qb.separated(", ");
+    for id in &ids {
+        sep.push_bind(*id);
+    }
+    sep.push_unseparated(") GROUP BY project_id");
+    let lk_counts: HashMap<i64, i64> = lk_qb
+        .build_query_as()
+        .fetch_all(&state.read_db)
+        .await?
+        .into_iter()
+        .collect();
+
+    let items = page_rows
+        .into_iter()
+        .map(|(id, name, created_at)| {
+            let (total_tickets, done_count, active_count, new_count, open_count, high_open_count) =
+                ticket_map.get(&id).copied().unwrap_or((0, 0, 0, 0, 0, 0));
+            let resolved_pct = if total_tickets == 0 {
+                0
+            } else {
+                ((done_count as f64 / total_tickets as f64) * 100.0).round() as i64
+            };
+            let health = if high_open_count > 0 {
+                "high"
+            } else if new_count > 0 {
+                "triage"
+            } else {
+                "on_track"
+            };
+            let kind_count =
+                gk_counts.get(&id).copied().unwrap_or(0) + lk_counts.get(&id).copied().unwrap_or(0);
+            let status_count = status_counts.get(&id).copied().unwrap_or(0);
+            ProjectCardView {
+                id,
+                name,
+                created_at,
+                kind_count,
+                status_count,
+                open_count,
+                done_count,
+                active_count,
+                new_count,
+                high_open_count,
+                total_tickets,
+                resolved_pct,
+                health,
+                member_count: member_counts.get(&id).copied().unwrap_or(0),
+                member_samples: member_samples.remove(&id).unwrap_or_default(),
+            }
+        })
+        .collect();
+
+    Ok(Json(ProjectCardsResponse {
+        items,
+        total,
+        has_more,
+        portfolio,
+    }))
 }
 
 pub async fn get_project(

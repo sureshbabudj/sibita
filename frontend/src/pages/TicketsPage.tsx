@@ -76,6 +76,7 @@ export function TicketsPage({
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
+  const [droppedTicketId, setDroppedTicketId] = useState<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -198,6 +199,8 @@ export function TicketsPage({
       return;
     }
 
+    setDroppedTicketId(ticket.id);
+    window.setTimeout(() => setDroppedTicketId(null), 1400);
     updateTicket.mutate({ id: ticket.id, patch: { status_id: targetStatusId } });
   };
 
@@ -218,7 +221,7 @@ export function TicketsPage({
               to={activeProjectId ? `/tickets?project_id=${activeProjectId}` : "/tickets"}
               role="tab"
               aria-selected="true"
-              className="inline-flex items-center gap-1.5 rounded-md bg-signal-300 px-3 py-1.5 text-xs font-medium text-ink-900"
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground shadow-sm transition-colors hover:bg-primary/90"
             >
               <Columns3Icon className="size-3.5" aria-hidden />
               Board
@@ -324,6 +327,7 @@ export function TicketsPage({
                   onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
                   onDelete={(id) => deleteTicket.mutate(id)}
                   onEdit={(ticket) => setEditingId(ticket.id)}
+                  droppedTicketId={droppedTicketId}
                 />
               );
             })}
@@ -413,6 +417,7 @@ function SwimlaneColumn({
   onUpdate,
   onDelete,
   onEdit,
+  droppedTicketId,
 }: {
   col: ProjectStatus;
   items: Ticket[];
@@ -423,6 +428,7 @@ function SwimlaneColumn({
   onUpdate: (id: number, patch: TicketPatch) => void;
   onDelete: (id: number) => void;
   onEdit: (ticket: Ticket) => void;
+  droppedTicketId: number | null;
 }) {
   const { isOver, setNodeRef } = useDroppable({ id: `status-${col.id}` });
   const dotClass = statusDotClass(col.key);
@@ -486,6 +492,7 @@ function SwimlaneColumn({
                 onUpdate={onUpdate}
                 onDelete={onDelete}
                 onEdit={onEdit}
+                dropped={droppedTicketId === ticket.id}
               />
             );
           })}
@@ -503,6 +510,7 @@ function KanbanCard({
   onUpdate,
   onDelete,
   onEdit,
+  dropped,
 }: {
   ticket: Ticket;
   statuses: ProjectStatus[];
@@ -511,6 +519,7 @@ function KanbanCard({
   onUpdate: (id: number, patch: TicketPatch) => void;
   onDelete: (id: number) => void;
   onEdit: (ticket: Ticket) => void;
+  dropped: boolean;
 }) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: ticket.id,
@@ -525,16 +534,23 @@ function KanbanCard({
       {...listeners}
       data-testid="ticket-card"
       className={cn(
-        "group rounded-xl border border-border bg-card p-3.5 shadow-xs transition-shadow hover:shadow-md",
-        canDrag && "cursor-grab touch-none active:cursor-grabbing",
+        "group rounded-md border border-border bg-card p-3 shadow-xs transition-shadow hover:border-primary/30 hover:shadow-sm",
         isDragging && "opacity-40",
+        dropped && "ticket-drop-highlight",
+        canDrag && "cursor-grab touch-none active:cursor-grabbing",
       )}
     >
       {/* Top row: Kind pill (left) + Priority pill (right) */}
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex max-w-[60%] items-center truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-card-foreground">
-          {ticket.kind_name}
-        </span>
+        <div className="flex min-w-0 items-center gap-1.5">
+          <FolderIcon
+            className={cn("size-3.5 shrink-0", projectFolderColor(ticket.project_id))}
+            aria-hidden
+          />
+          <span className="truncate text-[11px] font-medium text-muted-foreground">
+            {ticket.project_name}
+          </span>
+        </div>
 
         <Select
           value={ticket.priority}
@@ -542,6 +558,7 @@ function KanbanCard({
         >
           <SelectTrigger
             aria-label={`Priority for #${ticket.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
             className={cn(
               "h-6 w-auto gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium",
               priorityPillClass(ticket.priority),
@@ -567,7 +584,7 @@ function KanbanCard({
       <button
         type="button"
         onClick={() => onEdit(ticket)}
-        className="mt-3 block w-full text-left text-sm font-semibold leading-snug text-card-foreground line-clamp-2 hover:text-primary"
+        className="mt-2.5 block w-full text-left text-[15px] font-semibold leading-5 text-card-foreground line-clamp-2 hover:text-primary"
       >
         {ticket.title || ticket.description || ticket.name || `Issue #${ticket.id}`}
       </button>
@@ -586,13 +603,14 @@ function KanbanCard({
       </p>
 
       {/* Status + quick actions row */}
-      <div className="mt-3 flex items-center gap-1.5">
+      <div className="mt-3 flex items-center gap-1.5 border-t border-border/70 pt-2.5">
         <Select
           value={String(ticket.status_id)}
           onValueChange={(v) => onUpdate(ticket.id, { status_id: Number(v) })}
         >
           <SelectTrigger
             aria-label={`Status for #${ticket.id}`}
+            onPointerDown={(event) => event.stopPropagation()}
             className="h-6 w-auto gap-1 rounded-md border-border bg-background px-2 text-[11px] font-medium text-card-foreground"
           >
             <SelectValue />
@@ -632,21 +650,13 @@ function KanbanCard({
         </div>
       </div>
 
-      {/* Bottom project bar */}
-      <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-border/70 bg-background/80 px-2.5 py-2 text-xs font-medium text-card-foreground">
-        <FolderIcon
-          className={cn("size-3.5 shrink-0", projectFolderColor(ticket.project_id))}
-          aria-hidden
-        />
-        <span className="truncate">{ticket.project_name}</span>
-      </div>
     </article>
   );
 }
 
 function KanbanCardPreview({ ticket }: { ticket: Ticket }) {
   return (
-    <div className="w-74 rotate-1 cursor-grabbing rounded-xl border border-primary/40 bg-card p-3.5 shadow-xl ring-2 ring-primary/20">
+    <div className="w-74 rotate-1 cursor-grabbing rounded-md border border-primary/40 bg-card p-3 shadow-xl ring-2 ring-primary/20">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex max-w-[60%] items-center truncate rounded-full border border-border bg-background px-2.5 py-0.5 text-[11px] font-medium text-card-foreground">
           {ticket.kind_name}

@@ -4,16 +4,16 @@ import { Root as Slot } from "radix-ui/slot";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-signal-400 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-950 disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
-          "bg-signal-500 text-white hover:bg-signal-600 active:bg-signal-700 disabled:bg-ink-800 disabled:text-ink-400",
+          "bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80 disabled:bg-muted disabled:text-muted-foreground",
         outline:
-          "border border-ink-700 bg-ink-900 text-ink-100 hover:bg-ink-850 disabled:opacity-50",
-        ghost: "text-ink-200 hover:bg-ink-850 hover:text-ink-50 disabled:opacity-50",
-        destructive: "bg-alert-500 font-semibold text-white hover:bg-alert-600",
+          "border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50",
+        ghost: "text-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50",
+        destructive: "bg-destructive font-semibold text-destructive-foreground hover:bg-destructive/90",
       },
       size: {
         default: "h-9 px-4 text-sm",

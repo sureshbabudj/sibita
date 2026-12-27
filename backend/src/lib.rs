@@ -6,8 +6,8 @@ pub mod error;
 pub mod models;
 pub mod notifier;
 pub mod routes;
+pub mod settings;
 
-use auth::BoundedLimiter;
 use axum::{
     extract::DefaultBodyLimit,
     http::{header, HeaderValue, Method},
@@ -33,10 +33,11 @@ use routes::{
         list_global_kinds, list_project_kinds, update_global_kind, update_project_kind,
     },
     projects::{
-        add_project_member, create_project, delete_project, get_project, list_project_members,
-        list_projects, remove_project_member, update_project, update_project_member_role,
-        update_project_statuses,
+        add_project_member, create_project, delete_project, get_project, list_project_cards,
+        list_project_members, list_projects, remove_project_member, update_project,
+        update_project_member_role, update_project_statuses,
     },
+    settings::{get_settings, update_settings},
     statuses::{
         create_global_status, create_project_status, delete_global_status, delete_project_status,
         list_global_statuses, list_project_statuses, update_global_status, update_project_status,
@@ -53,12 +54,10 @@ use routes::{
     },
 };
 use rust_embed::RustEmbed;
+use settings::RuntimeSettings;
 use sqlx::SqlitePool;
 use std::sync::Arc;
 use tokio::sync::Semaphore;
-use tower_governor::{
-    governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
-};
 use tower_http::{
     cors::{Any, CorsLayer},
     set_header::SetResponseHeaderLayer,
@@ -75,10 +74,7 @@ pub struct AppState {
     pub trust_proxy_headers: bool,
     pub password_hash_limit: Arc<Semaphore>,
     pub dummy_password_hash: String,
-    pub auth_limiter: BoundedLimiter,
-    pub invite_limiter: BoundedLimiter,
-    pub ingest_rate_period_seconds: u64,
-    pub ingest_rate_burst_size: u32,
+    pub settings: RuntimeSettings,
 }
 
 #[derive(RustEmbed, Clone)]
@@ -86,16 +82,6 @@ pub struct AppState {
 struct FrontendAssets;
 
 pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'static) {
-    // Default: 10 requests per minute per IP, burst of 10.
-    let governor_conf = Arc::new(
-        GovernorConfigBuilder::default()
-            .per_second(state.ingest_rate_period_seconds)
-            .burst_size(state.ingest_rate_burst_size)
-            .key_extractor(SmartIpKeyExtractor)
-            .finish()
-            .expect("valid governor config"),
-    );
-
     // Only public /ingest accepts cross-origin requests from landing pages (no credentials).
     // All /api/* routes deny cross-origin access by default.
     let ingest_cors = CorsLayer::new()
@@ -107,14 +93,10 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         ]);
 
     let ingest_route = Router::new()
-        .route(
-            "/ingest",
-            post(ingest_ticket).layer(GovernorLayer::new(Arc::clone(&governor_conf))),
-        )
+        .route("/ingest", post(ingest_ticket))
         .layer(ingest_cors);
 
-    let auth_limiter = state.auth_limiter.clone();
-    let invite_limiter = state.invite_limiter.clone();
+    let settings_for_prune = state.settings.clone();
 
     let app = Router::new()
         .route("/health", get(health))
@@ -137,6 +119,7 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route("/api/audit", get(list_audit_events))
         // Projects & memberships & invitations
         .route("/api/projects", get(list_projects).post(create_project))
+        .route("/api/projects/cards", get(list_project_cards))
         .route(
             "/api/projects/{id}",
             get(get_project)
@@ -158,6 +141,10 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route(
             "/api/projects/{project_id}/invitations/{invite_id}",
             delete(revoke_invitation),
+        )
+        .route(
+            "/api/settings",
+            get(get_settings).put(update_settings),
         )
         .route(
             "/api/integrations",
@@ -263,10 +250,7 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .with_state(state);
 
     let prune = move || {
-        governor_conf.limiter().retain_recent();
-        governor_conf.limiter().shrink_to_fit();
-        auth_limiter.prune();
-        invite_limiter.prune();
+        settings_for_prune.retain_recent();
     };
 
     (app, prune)

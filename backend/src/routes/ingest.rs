@@ -1,5 +1,5 @@
 use crate::{
-    auth::check_secret,
+    auth::{check_secret, client_ip},
     db,
     error::AppError,
     models::{trim_cap, IngestPayload, TicketPriority},
@@ -7,18 +7,21 @@ use crate::{
     AppState,
 };
 use axum::{
-    extract::State,
+    extract::{ConnectInfo, State},
     http::{HeaderMap, StatusCode},
     Json,
 };
 use serde_json::json;
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 pub async fn ingest_ticket(
     State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(payload): Json<IngestPayload>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
+    let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
+    state.settings.ingest_limiter.check(&ip)?;
     check_secret(&headers, "x-app-key", &state.app_ingest_key)?;
 
     // Silently accept honeypot hits without storing or notifying.
@@ -51,17 +54,20 @@ pub async fn ingest_ticket(
     // Always force initial workflow priority server-side on the public endpoint.
     let priority = TicketPriority::Normal;
 
-    // Deduplicate identical non-blank submissions within the last 5 minutes.
-    if !email.is_empty() || !description.is_empty() || !title.is_empty() {
+    // Deduplicate identical non-blank submissions within the configured window (0 disables).
+    let dedupe_minutes = state.settings.snapshot().ingest_dedupe_minutes;
+    if dedupe_minutes > 0 && (!email.is_empty() || !description.is_empty() || !title.is_empty()) {
+        let window = format!("-{dedupe_minutes} minutes");
         let dup_count: (i64,) = sqlx::query_as(
             "SELECT COUNT(*) FROM tickets
              WHERE project_id = ? AND email = ? AND title = ? AND description = ?
-             AND created_at >= datetime('now', '-5 minutes')",
+             AND created_at >= datetime('now', ?)",
         )
         .bind(payload.project_id)
         .bind(&email)
         .bind(&title)
         .bind(&description)
+        .bind(&window)
         .fetch_one(&state.read_db)
         .await?;
 

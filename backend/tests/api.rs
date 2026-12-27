@@ -8,9 +8,10 @@ use axum::{
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use sibita::{
-    auth::{self, BoundedLimiter},
+    auth,
     build_app, db,
     notifier::Notifier,
+    settings::{AppSettings, RuntimeSettings},
     AppState,
 };
 use std::{net::SocketAddr, sync::Arc};
@@ -57,10 +58,7 @@ async fn setup() -> TestEnv {
         trust_proxy_headers: false,
         password_hash_limit: sem,
         dummy_password_hash: auth::compute_dummy_hash(),
-        auth_limiter: BoundedLimiter::default(),
-        invite_limiter: BoundedLimiter::default(),
-        ingest_rate_period_seconds: 6,
-        ingest_rate_burst_size: 10,
+        settings: RuntimeSettings::new(AppSettings::from_defaults(6, 10)),
     });
     let app = build_app(state).0;
     let admin_cookie = login_cookie(&app, ADMIN_EMAIL, ADMIN_PASS, 10).await;
@@ -869,4 +867,175 @@ async fn sqlite_foreign_keys_and_session_query_plan() {
     let _ = std::fs::remove_file(&db_path);
     let _ = std::fs::remove_file(format!("{}-wal", db_path.display()));
     let _ = std::fs::remove_file(format!("{}-shm", db_path.display()));
+}
+
+#[tokio::test]
+async fn settings_hot_reload_and_validation() {
+    let env = setup().await;
+
+    // GET /api/settings returns seeded defaults for superadmin.
+    let resp = send_admin(&env.app, &env.admin_cookie, Method::GET, "/api/settings", None).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let initial = read_json(resp).await;
+    assert_eq!(initial["ingest_rate_burst_size"], 10);
+    assert_eq!(initial["ingest_dedupe_minutes"], 5);
+
+    // Invalid bounds rejected with 400.
+    let mut bad = initial.clone();
+    bad["ingest_rate_burst_size"] = json!(0);
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::PUT,
+        "/api/settings",
+        Some(bad),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // Update ingest burst to 1 and verify hot-reload takes effect immediately without restart.
+    let mut updated = initial.clone();
+    updated["ingest_rate_period_seconds"] = json!(60);
+    updated["ingest_rate_burst_size"] = json!(1);
+    updated["max_list_limit"] = json!(250);
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::PUT,
+        "/api/settings",
+        Some(updated),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let saved = read_json(resp).await;
+    assert_eq!(saved["ingest_rate_burst_size"], 1);
+    assert_eq!(saved["max_list_limit"], 250);
+
+    // First honeypot ingest from IP consumes the single burst token; second returns 429.
+    let first = post_ingest(
+        &env.app,
+        json!({"project_id": 1, "kind_id": 1, "website": "bot", "title": "spam"}),
+        42,
+    )
+    .await;
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let second = post_ingest(
+        &env.app,
+        json!({"project_id": 1, "kind_id": 1, "website": "bot", "title": "spam"}),
+        42,
+    )
+    .await;
+    assert_eq!(second.status(), StatusCode::TOO_MANY_REQUESTS);
+
+    // Non-superadmin cannot read or update global settings.
+    let bug_id = global_kind_id(&env, "bug").await;
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::POST,
+        "/api/projects",
+        Some(json!({"name": "SettingsProj", "global_kind_ids": [bug_id]})),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+    let pid = read_json(resp).await["id"].as_i64().unwrap();
+
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::POST,
+        &format!("/api/projects/{pid}/invitations"),
+        Some(json!({"email": "viewer@example.com", "role": "viewer"})),
+    )
+    .await;
+    let token = read_json(resp).await["invite_token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let resp = send(
+        &env.app,
+        Method::POST,
+        "/api/invitations/accept",
+        None,
+        Some(ORIGIN),
+        Some(json!({"token": token, "username": "viewer1", "password": "a-very-safe-password"})),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let viewer_cookie = login_cookie(&env.app, "viewer@example.com", "a-very-safe-password", 20).await;
+    let resp = send(&env.app, Method::GET, "/api/settings", Some(&viewer_cookie), None, None).await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn project_cards_paginate_and_aggregate() {
+    let env = setup().await;
+    let bug_id = global_kind_id(&env, "bug").await;
+    let mut created_ids = Vec::new();
+    for name in ["AlphaProj", "BetaProj", "GammaProj"] {
+        let resp = send_admin(
+            &env.app,
+            &env.admin_cookie,
+            Method::POST,
+            "/api/projects",
+            Some(json!({ "name": name, "global_kind_ids": [bug_id] })),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::CREATED);
+        created_ids.push(read_json(resp).await["id"].as_i64().unwrap());
+    }
+
+    // Add 1 ticket (New, High) to GammaProj and verify aggregation + recent_ids ordering.
+    let gamma_id = created_ids[2];
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::POST,
+        "/api/tickets",
+        Some(json!({
+            "project_id": gamma_id,
+            "kind_id": bug_id,
+            "status_id": 1,
+            "title": "Urgent bug",
+            "priority": "high"
+        })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::CREATED);
+
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::GET,
+        &format!("/api/projects/cards?limit=2&offset=0&recent_ids={gamma_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let page1 = read_json(resp).await;
+    assert_eq!(page1["total"], 3);
+    assert_eq!(page1["has_more"], true);
+    assert_eq!(page1["portfolio"]["total_projects"], 3);
+    assert_eq!(page1["portfolio"]["high_priority"], 1);
+    assert_eq!(page1["items"][0]["id"], gamma_id);
+    assert_eq!(page1["items"][0]["new_count"], 1);
+    assert_eq!(page1["items"][0]["open_count"], 1);
+    assert_eq!(page1["items"][0]["health"], "high");
+    assert_eq!(page1["items"][0]["member_count"], 1);
+    assert_eq!(page1["items"][0]["member_samples"][0], "admin");
+
+    let resp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::GET,
+        &format!("/api/projects/cards?limit=2&offset=2&recent_ids={gamma_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let page2 = read_json(resp).await;
+    assert_eq!(page2["items"].as_array().unwrap().len(), 1);
+    assert_eq!(page2["has_more"], false);
 }

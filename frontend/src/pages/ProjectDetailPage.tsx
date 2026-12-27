@@ -4,7 +4,6 @@ import {
   ArrowLeftIcon,
   CableIcon,
   CircleDotIcon,
-  FolderIcon,
   Settings2Icon,
   TagIcon,
   Trash2Icon,
@@ -19,6 +18,7 @@ import {
   IntegrationSplitSkeleton,
   type IntegrationSavePatch,
 } from "@/components/IntegrationConfigPanel";
+import { ProjectFolderIcon } from "@/components/ProjectFolderIcon";
 import {
   ProjectStatusesPicker,
   validateStatusWeights,
@@ -51,20 +51,6 @@ import type {
 } from "@/types";
 
 type ProjectTab = "general" | "kinds" | "statuses" | "integrations";
-
-const FOLDER_COLORS = [
-  "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
-  "bg-sky-500/12 text-sky-600 dark:text-sky-400",
-  "bg-violet-500/12 text-violet-600 dark:text-violet-400",
-  "bg-amber-500/12 text-amber-600 dark:text-amber-400",
-  "bg-rose-500/12 text-rose-600 dark:text-rose-400",
-  "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400",
-  "bg-teal-500/12 text-teal-600 dark:text-teal-400",
-];
-
-function folderTone(projectId: number) {
-  return FOLDER_COLORS[Math.abs(projectId) % FOLDER_COLORS.length];
-}
 
 function parseTab(raw: string | null): ProjectTab {
   if (raw === "kinds" || raw === "statuses" || raw === "integrations") return raw;
@@ -204,15 +190,11 @@ export function ProjectDetailPage({
 
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
-            <span
-              className={cn(
-                "flex size-11 shrink-0 items-center justify-center rounded-lg",
-                folderTone(project.id),
-              )}
-              aria-hidden
-            >
-              <FolderIcon className="size-5" />
-            </span>
+            <ProjectFolderIcon
+              name={project.name}
+              projectId={project.id}
+              className="h-10 w-12"
+            />
             <div>
               <h2 className="text-xl font-semibold tracking-tight text-foreground">
                 {project.name}

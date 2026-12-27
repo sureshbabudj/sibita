@@ -1,120 +1,94 @@
-import { useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import {
   ArrowRightIcon,
-  FolderIcon,
+  GitBranchIcon,
   LayersIcon,
+  MoreHorizontalIcon,
   PlusIcon,
   SearchIcon,
-  Settings2Icon,
+  SlidersHorizontalIcon,
+  TagIcon,
+  UsersIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
+import { ProjectFolderIcon } from "@/components/ProjectFolderIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type { ProjectRecord, Ticket } from "@/types";
+import type { ProjectCardRecord } from "@/types";
 
-interface ProjectHealthStats {
-  total: number;
-  done: number;
-  active: number;
-  newly: number;
-  open: number;
-  highOpen: number;
-  resolvedPct: number;
-  health: "on_track" | "triage" | "high";
-}
+const PAGE_SIZE = 10;
 
-function computeProjectStats(tickets: Ticket[]): ProjectHealthStats {
-  let done = 0;
-  let active = 0;
-  let newly = 0;
-  let open = 0;
-  let highOpen = 0;
-  for (const t of tickets) {
-    const k = t.status_key.toLowerCase();
-    const isDone = k === "done" || k === "resolved";
-    const isClosed = isDone || k === "rejected" || k === "canceled" || k === "cancelled";
-    const isNew = k === "new" || k === "backlog" || k === "waitlist";
-    if (isDone) done++;
-    if (!isClosed) {
-      open++;
-      if (t.priority === "high") highOpen++;
-      if (isNew) newly++;
-      else active++;
-    }
-  }
-  const total = tickets.length;
-  const resolvedPct = total === 0 ? 0 : Math.round((done / total) * 100);
-  const health = highOpen > 0 ? "high" : newly > 0 ? "triage" : "on_track";
-  return { total, done, active, newly, open, highOpen, resolvedPct, health };
-}
-
-const FOLDER_COLORS = [
-  "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400",
-  "bg-sky-500/12 text-sky-600 dark:text-sky-400",
-  "bg-violet-500/12 text-violet-600 dark:text-violet-400",
-  "bg-amber-500/12 text-amber-600 dark:text-amber-400",
-  "bg-rose-500/12 text-rose-600 dark:text-rose-400",
-  "bg-indigo-500/12 text-indigo-600 dark:text-indigo-400",
-  "bg-teal-500/12 text-teal-600 dark:text-teal-400",
-];
-
-function folderTone(projectId: number) {
-  return FOLDER_COLORS[Math.abs(projectId) % FOLDER_COLORS.length];
+function initials(username: string): string {
+  const clean = username.trim();
+  if (!clean) return "?";
+  const parts = clean.split(/[\s._-]+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return clean.slice(0, 2).toUpperCase();
 }
 
 export function ProjectsPage({
-  projects,
-  tickets = [],
-  loading,
+  recentIds = [],
   onSelectProject,
 }: {
-  projects: ProjectRecord[];
-  tickets?: Ticket[];
-  loading: boolean;
+  recentIds?: number[];
   onSelectProject?: (projectId: number) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const statsByProject = useMemo(() => {
-    const grouped = new Map<number, Ticket[]>();
-    for (const t of tickets) {
-      const list = grouped.get(t.project_id);
-      if (list) list.push(t);
-      else grouped.set(t.project_id, [t]);
-    }
-    const out = new Map<number, ProjectHealthStats>();
-    for (const p of projects) {
-      out.set(p.id, computeProjectStats(grouped.get(p.id) ?? []));
-    }
-    return out;
-  }, [projects, tickets]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedQuery(query.trim()), 200);
+    return () => window.clearTimeout(timer);
+  }, [query]);
 
-  const portfolio = useMemo(() => {
-    let onTrack = 0;
-    let triage = 0;
-    let high = 0;
-    for (const p of projects) {
-      const st = statsByProject.get(p.id);
-      if (!st || st.health === "on_track") onTrack++;
-      else if (st.health === "triage") triage++;
-      else high++;
-    }
-    return { onTrack, triage, high };
-  }, [projects, statsByProject]);
+  const recentKey = recentIds.slice(0, 100).join(",");
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        String(p.id).includes(q) ||
-        p.kinds.some((k) => k.name.toLowerCase().includes(q)),
+  const cardsQuery = useInfiniteQuery({
+    queryKey: ["project-cards", debouncedQuery, recentKey],
+    queryFn: ({ pageParam }) =>
+      api.listProjectCards({
+        limit: PAGE_SIZE,
+        offset: pageParam,
+        q: debouncedQuery || undefined,
+        recentIds,
+      }),
+    initialPageParam: 0,
+    getNextPageParam: (lastPage, allPages) =>
+      lastPage.has_more
+        ? allPages.reduce((sum, page) => sum + page.items.length, 0)
+        : undefined,
+  });
+
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = cardsQuery;
+
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !hasNextPage || isFetchingNextPage) return;
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" },
     );
-  }, [projects, query]);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+
+  const pages = cardsQuery.data?.pages ?? [];
+  const items = pages.flatMap((page) => page?.items ?? []);
+  const firstPage = pages[0];
+  const portfolio = firstPage?.portfolio;
+  const totalMatching = firstPage?.total ?? 0;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -129,33 +103,32 @@ export function ProjectsPage({
               <h2 className="text-xl font-semibold tracking-tight text-foreground">
                 Projects
               </h2>
-              <Badge variant="outline" className="font-mono text-[11px]">
-                {projects.length} active
-              </Badge>
+              {portfolio && (
+                <Badge variant="outline" className="font-mono text-[11px]">
+                  {portfolio.total_projects} active
+                </Badge>
+              )}
             </div>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Ordered from most recently used. Configure kinds, weighted swimlanes, and
-              access for each project.
+              Ordered from most recently used. Loads 10 at a time as you scroll.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {projects.length > 1 && (
-            <div className="relative w-52">
-              <SearchIcon
-                className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-                aria-hidden
-              />
-              <Input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Filter projects…"
-                aria-label="Filter projects"
-                className="h-9 bg-card pl-8 text-xs"
-              />
-            </div>
-          )}
+          <div className="relative w-52">
+            <SearchIcon
+              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter projects…"
+              aria-label="Filter projects"
+              className="h-9 bg-card pl-8 text-xs"
+            />
+          </div>
           <Button asChild className="gap-1.5">
             <Link to="/projects/new">
               <PlusIcon className="size-4" aria-hidden />
@@ -166,31 +139,7 @@ export function ProjectsPage({
       </div>
 
       {/* Portfolio Health Strip */}
-      {!loading && projects.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <HealthKpiCard
-            label="On Track"
-            value={portfolio.onTrack}
-            hint="No high-priority or untriaged items"
-            dotClass="bg-done-500"
-          />
-          <HealthKpiCard
-            label="Needs Triage"
-            value={portfolio.triage}
-            hint="Projects with open new/backlog issues"
-            dotClass="bg-amber-500"
-          />
-          <HealthKpiCard
-            label="High Priority Open"
-            value={portfolio.high}
-            hint="Projects with open high-priority issues"
-            dotClass="bg-danger-fg"
-          />
-        </div>
-      )}
-
-      {/* Content */}
-      {loading ? (
+      {cardsQuery.isLoading ? (
         <div role="status" aria-label="Loading projects" className="space-y-6">
           <div className="grid gap-3 sm:grid-cols-3">
             {[0, 1, 2].map((i) => (
@@ -207,79 +156,105 @@ export function ProjectsPage({
               </div>
             ))}
           </div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <div
-                key={i}
-                className="overflow-hidden rounded-lg border border-border bg-card shadow-2xs"
-              >
-                <div className="flex items-start justify-between p-4 pb-3">
-                  <div className="flex items-center gap-3">
-                    <Skeleton className="size-9 rounded-md" />
-                    <div className="space-y-1.5">
-                      <Skeleton className="h-4 w-28" />
-                      <Skeleton className="h-3 w-32" />
-                    </div>
-                  </div>
-                  <Skeleton className="h-5 w-16 rounded-full" />
-                </div>
-                <div className="space-y-2 px-4 pb-3">
-                  <Skeleton className="h-2 w-full rounded-full" />
-                  <div className="flex gap-3">
-                    <Skeleton className="h-3 w-12" />
-                    <Skeleton className="h-3 w-14" />
-                    <Skeleton className="h-3 w-10" />
-                  </div>
-                </div>
-                <div className="flex gap-1.5 px-4 pb-4">
-                  <Skeleton className="h-5 w-14 rounded-full" />
-                  <Skeleton className="h-5 w-16 rounded-full" />
-                  <Skeleton className="h-5 w-12 rounded-full" />
-                </div>
-                <div className="flex items-center justify-between border-t border-border bg-secondary/35 px-3 py-2">
-                  <Skeleton className="h-6 w-28" />
-                  <Skeleton className="h-7 w-20" />
-                </div>
-              </div>
-            ))}
-          </div>
+          <ProjectCardSkeletonGrid count={6} />
         </div>
-      ) : projects.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/70 px-6 py-16 text-center">
-          <span className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
-            <LayersIcon className="size-5" aria-hidden />
-          </span>
-          <p className="text-sm font-semibold text-foreground">
-            No projects registered yet
+      ) : cardsQuery.isError ? (
+        <div className="rounded-lg border border-alert-500/30 bg-alert-soft px-6 py-10 text-center">
+          <p className="text-sm font-medium text-alert-400">
+            Could not load projects.
           </p>
-          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-            Create a project to configure its kinds, weighted swimlane statuses, and
-            start triaging tickets.
-          </p>
-          <Button asChild size="sm" className="mt-4 gap-1.5">
-            <Link to="/projects/new">
-              <PlusIcon className="size-4" aria-hidden />
-              Create your first project
-            </Link>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void cardsQuery.refetch()}
+            className="mt-4"
+          >
+            Retry
           </Button>
         </div>
-      ) : filtered.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card px-6 py-12 text-center text-xs text-muted-foreground">
-          No projects match "{query}".
-        </div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {filtered.map((project) => (
-            <ProjectCard
-              key={project.id}
-              project={project}
-              stats={
-                statsByProject.get(project.id) ?? computeProjectStats([])
-              }
-              onSelect={() => onSelectProject?.(project.id)}
-            />
-          ))}
-        </div>
+        <>
+          {portfolio && portfolio.total_projects > 0 && (
+            <div className="grid gap-3 sm:grid-cols-3">
+              <HealthKpiCard
+                label="On Track"
+                value={portfolio.on_track}
+                hint="No high-priority or untriaged items"
+                dotClass="bg-done-500"
+              />
+              <HealthKpiCard
+                label="Needs Triage"
+                value={portfolio.needs_triage}
+                hint="Projects with open new/backlog issues"
+                dotClass="bg-amber-500"
+              />
+              <HealthKpiCard
+                label="High Priority Open"
+                value={portfolio.high_priority}
+                hint="Projects with open high-priority issues"
+                dotClass="bg-danger-fg"
+              />
+            </div>
+          )}
+
+          {portfolio && portfolio.total_projects === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/70 px-6 py-16 text-center">
+              <span className="mb-3 flex size-10 items-center justify-center rounded-lg border border-border bg-background text-muted-foreground">
+                <LayersIcon className="size-5" aria-hidden />
+              </span>
+              <p className="text-sm font-semibold text-foreground">
+                No projects registered yet
+              </p>
+              <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                Create a project to configure its kinds, weighted swimlane statuses,
+                and start triaging tickets.
+              </p>
+              <Button asChild size="sm" className="mt-4 gap-1.5">
+                <Link to="/projects/new">
+                  <PlusIcon className="size-4" aria-hidden />
+                  Create your first project
+                </Link>
+              </Button>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="rounded-lg border border-border bg-card px-6 py-12 text-center text-xs text-muted-foreground">
+              No projects match &ldquo;{debouncedQuery}&rdquo;.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {items.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    onSelect={() => onSelectProject?.(project.id)}
+                  />
+                ))}
+              </div>
+
+              {isFetchingNextPage && <ProjectCardSkeletonGrid count={3} />}
+
+              <div
+                ref={sentinelRef}
+                className="flex flex-col items-center gap-2 py-2 text-xs text-muted-foreground"
+              >
+                <span className="font-mono text-[11px]">
+                  Showing {items.length} of {totalMatching} projects
+                </span>
+                {hasNextPage && !isFetchingNextPage && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void fetchNextPage()}
+                    className="h-7 text-xs"
+                  >
+                    Load more
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </>
       )}
     </div>
   );
@@ -305,207 +280,250 @@ function HealthKpiCard({
         </p>
         <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
       </div>
-      <span className={cn("mt-1 size-2.5 shrink-0 rounded-full", dotClass)} aria-hidden />
+      <span
+        className={cn("mt-1 size-2.5 shrink-0 rounded-full", dotClass)}
+        aria-hidden
+      />
     </div>
   );
 }
 
 function ProjectCard({
   project,
-  stats,
   onSelect,
 }: {
-  project: ProjectRecord;
-  stats: ProjectHealthStats;
+  project: ProjectCardRecord;
   onSelect: () => void;
 }) {
-  const shownKinds = project.kinds.slice(0, 4);
-  const extraKinds = Math.max(0, project.kinds.length - shownKinds.length);
-  const barTotal = stats.done + stats.active + stats.newly;
-  const doneW = barTotal ? (stats.done / barTotal) * 100 : 0;
-  const activeW = barTotal ? (stats.active / barTotal) * 100 : 0;
-  const newW = barTotal ? (stats.newly / barTotal) * 100 : 0;
-  const healthBadge =
-    stats.health === "high"
-      ? { label: "High Priority", cls: "bg-danger-soft text-danger-fg" }
-      : stats.health === "triage"
-        ? { label: "Needs Triage", cls: "bg-warn-soft text-warn-fg" }
-        : { label: "On Track", cls: "bg-done-soft text-done-400" };
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const barTotal = project.done_count + project.active_count + project.new_count;
+  const donePct = barTotal ? (project.done_count / barTotal) * 100 : 0;
+  const activePct = barTotal ? (project.active_count / barTotal) * 100 : 0;
+  const newPct = barTotal ? (project.new_count / barTotal) * 100 : 0;
+
+  const healthMeta =
+    project.health === "high"
+      ? { label: "High Priority", dot: "bg-danger-fg" }
+      : project.health === "triage"
+        ? { label: "Needs Triage", dot: "bg-amber-500" }
+        : { label: "On Track", dot: "bg-done-500" };
+
+  const visibleMembers = project.member_samples.slice(0, 2);
+  const extraMembers = Math.max(0, project.member_count - visibleMembers.length);
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-2xs transition-shadow hover:shadow-sm">
-      <div className="flex items-start justify-between gap-2 p-4 pb-3">
+    <article className="flex flex-col gap-3 rounded-md border border-border bg-card p-4 shadow-2xs transition-colors hover:border-primary/50">
+      {/* Row 1: Identity + Health Pill + Overflow Menu */}
+      <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-center gap-3">
-          <span
-            className={cn(
-              "flex size-9 shrink-0 items-center justify-center rounded-md",
-              folderTone(project.id),
-            )}
-            aria-hidden
-          >
-            <FolderIcon className="size-4" />
-          </span>
-          <div className="min-w-0">
-            <Link
-              to={`/projects/${project.id}`}
-              onClick={onSelect}
-              className="block truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
-            >
-              {project.name}
-            </Link>
-            <p className="font-mono text-[11px] text-muted-foreground">
-              #{project.id} · {stats.open} open · {stats.resolvedPct}% resolved
-            </p>
+          <ProjectFolderIcon
+            name={project.name}
+            projectId={project.id}
+            className="h-9 w-10"
+          />
+          <div className="flex min-w-0 flex-col">
+            <div className="flex items-center gap-1.5">
+              <Link
+                to={`/projects/${project.id}`}
+                onClick={onSelect}
+                className="truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
+              >
+                {project.name}
+              </Link>
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                #{project.id}
+              </span>
+            </div>
+            <span className="text-xs font-medium tabular-nums text-muted-foreground">
+              {project.open_count} open · {project.resolved_pct}% resolved
+            </span>
           </div>
         </div>
 
-        <span
-          className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold",
-            healthBadge.cls,
-          )}
-        >
-          {healthBadge.label}
-        </span>
+        <div className="flex shrink-0 items-center gap-1">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
+            <span
+              className={cn("size-1.5 rounded-full", healthMeta.dot)}
+              aria-hidden
+            />
+            {healthMeta.label}
+          </span>
+
+          <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Project settings and configuration for ${project.name}`}
+                className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+              >
+                <MoreHorizontalIcon className="size-4" aria-hidden />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-48 p-1">
+              <Link
+                to={`/statuses?project_id=${project.id}`}
+                onClick={() => {
+                  onSelect();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                <GitBranchIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                Workflow ({project.status_count})
+              </Link>
+              <Link
+                to={`/kinds?project_id=${project.id}`}
+                onClick={() => {
+                  onSelect();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                <TagIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                Kinds ({project.kind_count})
+              </Link>
+              <Link
+                to="/team"
+                onClick={() => {
+                  onSelect();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                <UsersIcon className="size-3.5 text-muted-foreground" aria-hidden />
+                Members ({project.member_count})
+              </Link>
+              <div className="my-1 border-t border-border" role="separator" />
+              <Link
+                to={`/projects/${project.id}`}
+                onClick={() => {
+                  onSelect();
+                  setMenuOpen(false);
+                }}
+                className="flex w-full items-center gap-2 rounded-sm px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                <SlidersHorizontalIcon
+                  className="size-3.5 text-muted-foreground"
+                  aria-hidden
+                />
+                Project settings
+              </Link>
+            </PopoverContent>
+          </Popover>
+        </div>
       </div>
 
-      {/* Segmented progress bar */}
-      <div className="space-y-1.5 px-4 pb-3">
-        <div className="flex h-2 w-full overflow-hidden rounded-full bg-secondary">
-          {doneW > 0 && (
+      {/* Row 2: Visual Status Progress Signal */}
+      <div className="flex flex-col gap-1.5">
+        <div className="flex h-1.5 w-full gap-0.5 overflow-hidden rounded-full bg-secondary">
+          {donePct > 0 && (
             <div
               className="h-full bg-done-500 transition-[width]"
-              style={{ width: `${doneW}%` }}
+              style={{ width: `${donePct}%` }}
             />
           )}
-          {activeW > 0 && (
+          {activePct > 0 && (
             <div
               className="h-full bg-amber-500 transition-[width]"
-              style={{ width: `${activeW}%` }}
+              style={{ width: `${activePct}%` }}
             />
           )}
-          {newW > 0 && (
+          {newPct > 0 && (
             <div
               className="h-full bg-primary transition-[width]"
-              style={{ width: `${newW}%` }}
+              style={{ width: `${newPct}%` }}
             />
           )}
         </div>
-        <div className="flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1">
-            <span className="size-1.5 rounded-full bg-done-500" aria-hidden />
-            {stats.done} Done
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-1.5 rounded-full bg-amber-500" aria-hidden />
-            {stats.active} Active
-          </span>
-          <span className="inline-flex items-center gap-1">
-            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
-            {stats.newly} New
-          </span>
+        <div className="flex items-center justify-between text-xs font-medium tabular-nums text-muted-foreground">
+          <span>{project.done_count} Done</span>
+          <span>{project.active_count} Active</span>
+          <span>{project.new_count} New</span>
         </div>
       </div>
 
-      {/* Compact workflow preview */}
-      <div className="space-y-1 px-4 pb-3">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Workflow
-        </p>
-        <div className="flex flex-wrap items-center gap-1 text-xs">
-          {project.statuses.length === 0 ? (
-            <span className="text-muted-foreground">No statuses</span>
-          ) : (
-            project.statuses.map((s, idx) => (
-              <span key={s.id} className="inline-flex items-center gap-1">
-                <span className="rounded-sm border border-border bg-secondary/50 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
-                  {s.name}
-                </span>
-                {idx < project.statuses.length - 1 && (
-                  <ArrowRightIcon
-                    className="size-3 text-muted-foreground/60"
-                    aria-hidden
-                  />
-                )}
-              </span>
-            ))
-          )}
-        </div>
-      </div>
+      {/* Row 3: Primary Action + Compact Team Stack */}
+      <div className="flex items-center justify-between gap-2 border-t border-border pt-2.5">
+        <Link
+          to={`/tickets?project_id=${project.id}`}
+          onClick={onSelect}
+          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+        >
+          Open Board
+          <ArrowRightIcon className="size-3.5" aria-hidden />
+        </Link>
 
-      {/* Kinds preview */}
-      <div className="flex-1 space-y-1 px-4 pb-4">
-        <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
-          Kinds
-        </p>
-        <div className="flex flex-wrap gap-1.5">
-          {shownKinds.map((k) => (
-            <Badge
-              key={k.id}
-              variant={k.scope === "project" ? "default" : "outline"}
-              className="text-[11px]"
+        <div
+          className="flex items-center -space-x-1.5"
+          title={`${project.member_count} active project member${project.member_count === 1 ? "" : "s"}`}
+        >
+          {visibleMembers.map((username, idx) => (
+            <span
+              key={username}
+              title={username}
+              className={cn(
+                "inline-flex size-6 items-center justify-center rounded-full border border-card text-[10px] font-semibold",
+                idx === 0
+                  ? "bg-primary-soft text-primary"
+                  : "bg-secondary text-foreground",
+              )}
             >
-              {k.name}
-            </Badge>
+              {initials(username)}
+            </span>
           ))}
-          {extraKinds > 0 && (
-            <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
-              +{extraKinds} more
-            </Badge>
+          {extraMembers > 0 && (
+            <span className="inline-flex size-6 items-center justify-center rounded-full border border-card bg-secondary text-[10px] font-semibold text-muted-foreground">
+              +{extraMembers}
+            </span>
+          )}
+          {project.member_count === 0 && (
+            <span className="font-mono text-[10px] text-muted-foreground">
+              No members
+            </span>
           )}
         </div>
-      </div>
-
-      {/* Footer quick links */}
-      <div className="flex items-center gap-1 border-t border-border bg-secondary/35 px-2.5 py-2">
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="h-7 gap-1 px-2 text-xs font-medium text-primary hover:bg-primary-soft hover:text-primary"
-        >
-          <Link to={`/tickets?project_id=${project.id}`} onClick={onSelect}>
-            Board
-            <ArrowRightIcon className="size-3" aria-hidden />
-          </Link>
-        </Button>
-        <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
-          <Link to={`/kinds?project_id=${project.id}`} onClick={onSelect}>
-            Kinds
-          </Link>
-        </Button>
-        <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
-          <Link to={`/statuses?project_id=${project.id}`} onClick={onSelect}>
-            Statuses
-          </Link>
-        </Button>
-        <Button
-          asChild
-          variant="ghost"
-          size="sm"
-          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <Link to="/team" onClick={onSelect}>
-            Members
-          </Link>
-        </Button>
-        <span className="flex-1" />
-        <Button
-          asChild
-          variant="outline"
-          size="sm"
-          className="h-7 shrink-0 gap-1 px-2 text-xs"
-        >
-          <Link
-            to={`/projects/${project.id}`}
-            onClick={onSelect}
-            aria-label={`Manage ${project.name}`}
-          >
-            <Settings2Icon className="size-3" aria-hidden />
-            Manage
-          </Link>
-        </Button>
       </div>
     </article>
+  );
+}
+
+function ProjectCardSkeletonGrid({ count }: { count: number }) {
+  return (
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      {Array.from({ length: count }).map((_, i) => (
+        <div
+          key={i}
+          className="flex flex-col gap-3 rounded-md border border-border bg-card p-4 shadow-2xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <Skeleton className="size-8 rounded-sm" />
+              <div className="space-y-1.5">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-3 w-32" />
+              </div>
+            </div>
+            <Skeleton className="h-5 w-16 rounded-full" />
+          </div>
+          <div className="space-y-1.5">
+            <Skeleton className="h-1.5 w-full rounded-full" />
+            <div className="flex justify-between">
+              <Skeleton className="h-3 w-12" />
+              <Skeleton className="h-3 w-14" />
+              <Skeleton className="h-3 w-10" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between border-t border-border pt-2.5">
+            <Skeleton className="h-4 w-20" />
+            <div className="flex -space-x-1.5">
+              <Skeleton className="size-6 rounded-full" />
+              <Skeleton className="size-6 rounded-full" />
+              <Skeleton className="size-6 rounded-full" />
+            </div>
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -7,9 +7,6 @@ import {
   ClockIcon,
   DownloadIcon,
   ExternalLinkIcon,
-  FolderIcon,
-  LinkIcon,
-  MessageSquareIcon,
   PaperclipIcon,
   PencilIcon,
   PlusIcon,
@@ -18,12 +15,12 @@ import {
   TagIcon,
   Trash2Icon,
   UserIcon,
-  UserPlusIcon,
   XIcon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { RichTextEditor, RichTextViewer } from "@/components/RichTextEditor";
+import { ProjectFolderIcon } from "@/components/ProjectFolderIcon";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,16 +47,6 @@ import type {
 } from "@/types";
 
 type ActivityTab = "all" | "comments" | "worklog" | "history" | "activity";
-
-const FOLDER_BG = [
-  "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400",
-  "bg-sky-500/15 text-sky-600 dark:text-sky-400",
-  "bg-violet-500/15 text-violet-600 dark:text-violet-400",
-  "bg-amber-500/15 text-amber-600 dark:text-amber-400",
-  "bg-rose-500/15 text-rose-600 dark:text-rose-400",
-  "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400",
-  "bg-teal-500/15 text-teal-600 dark:text-teal-400",
-];
 
 function relativeTime(raw: string): string {
   const normalized = raw.includes("T") ? raw : raw.replace(" ", "T") + "Z";
@@ -299,11 +286,6 @@ export function IssueDetailContent({
     },
   });
 
-  const focusComment = () => {
-    setActivityTab("comments");
-    requestAnimationFrame(() => document.getElementById(commentInputId)?.focus());
-  };
-
   // Pro tip: press `m` outside editable fields to jump to the comment editor.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -456,22 +438,17 @@ export function IssueDetailContent({
     return items.sort((a, b) => b.created_at.localeCompare(a.created_at));
   }, [details]);
 
-  const folderTone = FOLDER_BG[Math.abs(ticket.project_id) % FOLDER_BG.length];
   const issueCode = `#${String(ticket.id).padStart(4, "0")}`;
 
   return (
     <div className={cn("space-y-5", !isSheet && "mx-auto max-w-6xl")}>
       {/* Header */}
       <div className={cn("flex items-start gap-3", isSheet && "pr-8")}>
-        <div
-          className={cn(
-            "flex shrink-0 items-center justify-center rounded-xl border border-border",
-            isSheet ? "size-10" : "size-12",
-            folderTone,
-          )}
-        >
-          <FolderIcon className={isSheet ? "size-5" : "size-6"} aria-hidden />
-        </div>
+        <ProjectFolderIcon
+          name={ticket.project_name}
+          projectId={ticket.project_id}
+          className={isSheet ? "h-9 w-11" : "h-11 w-13"}
+        />
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             <Link
@@ -565,99 +542,6 @@ export function IssueDetailContent({
 
       {/* Action toolbar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-border pb-4">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!canEdit}
-          onClick={() => {
-            setDraftTitle(ticket.title);
-            setDraftDescription(ticket.description);
-            setDraftName(ticket.name);
-            setDraftEmail(ticket.email);
-            setIsEditing((v) => !v);
-          }}
-          className="gap-1.5 bg-secondary"
-        >
-          <PencilIcon className="size-3.5" aria-hidden />
-          Edit
-        </Button>
-
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={focusComment}
-          className="gap-1.5 bg-secondary"
-        >
-          <MessageSquareIcon className="size-3.5" aria-hidden />
-          Add comment
-        </Button>
-
-        <AssigneeCombobox
-          assignees={details?.assignees ?? []}
-          selectedId={ticket.assignee_id ?? null}
-          disabled={!canEdit}
-          onSelect={(assigneeId) =>
-            assigneeId === null
-              ? updateMutation.mutate({ clear_assignee: true })
-              : updateMutation.mutate({ assignee_id: assigneeId })
-          }
-          trigger={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!canEdit}
-              className="gap-1.5 bg-secondary"
-            >
-              <UserPlusIcon className="size-3.5" aria-hidden />
-              Assign
-            </Button>
-          }
-        />
-
-        <Popover open={moreOpen} onOpenChange={setMoreOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-1 bg-secondary"
-            >
-              More
-              <ChevronDownIcon className="size-3.5" aria-hidden />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent className="w-44 space-y-1 p-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                void copyLink();
-                setMoreOpen(false);
-              }}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-foreground hover:bg-secondary"
-            >
-              <LinkIcon className="size-3.5" aria-hidden />
-              Copy link
-            </button>
-            {canDelete && (
-              <button
-                type="button"
-                disabled={deleteMutation.isPending}
-                onClick={() => {
-                  setMoreOpen(false);
-                  deleteMutation.mutate();
-                }}
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-destructive hover:bg-alert-soft"
-              >
-                <Trash2Icon className="size-3.5" aria-hidden />
-                Delete issue
-              </button>
-            )}
-          </PopoverContent>
-        </Popover>
-
         <Select
           value={String(ticket.status_id)}
           disabled={!canEdit || statuses.length === 0}
@@ -686,6 +570,7 @@ export function IssueDetailContent({
           size="sm"
           onClick={() => void copyLink()}
           aria-label="Copy issue link"
+          title="Copy issue link"
           className="px-2.5"
         >
           <Share2Icon className="size-3.5" aria-hidden />
@@ -716,6 +601,36 @@ export function IssueDetailContent({
             </button>
           </PopoverContent>
         </Popover>
+
+        {canDelete && (
+          <Popover open={moreOpen} onOpenChange={setMoreOpen}>
+            <PopoverTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1"
+              >
+                More
+                <ChevronDownIcon className="size-3.5" aria-hidden />
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-40 space-y-1 p-1.5">
+              <button
+                type="button"
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  setMoreOpen(false);
+                  deleteMutation.mutate();
+                }}
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-destructive hover:bg-alert-soft"
+              >
+                <Trash2Icon className="size-3.5" aria-hidden />
+                Delete issue
+              </button>
+            </PopoverContent>
+          </Popover>
+        )}
       </div>
 
       {/* Main layout: two columns on page, stacked on sidebar sheet */}
