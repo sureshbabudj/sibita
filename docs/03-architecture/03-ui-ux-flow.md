@@ -29,11 +29,13 @@ flowchart TD
 
 | View | Use |
 | --- | --- |
-| Kanban board | Triage by project and status |
-| All Issues | Filter and sort across accessible projects |
+| Kanban board | Triage by project and status (with drag-and-drop) |
+| All Issues | Filter and sort across accessible projects (Table or split-pane Triage view) |
 | Ticket slide-over | Fast contextual editing |
 | Full issue page | Bookmarkable, detailed issue view |
 | Public ingest | Submit issues without signing in |
+
+The sidebar shows the 8 most recently viewed projects with a **View all** link to `/projects`, where cards order most recently used first and lazy-load 10 per scroll. Projects use frameless `ProjectFolderIcon` monograms (first 2 letters, or initials for multi-word names). The issue detail toolbar stays minimal (`Status`, `Share`, `Export`, and `More` for `Delete`), because title, description, labels, type, priority, reporter, and assignee are edited inline and comments sit directly below the description.
 
 Clicking an issue title opens the slide-over. Clicking the issue ID navigates to the full page.
 
@@ -61,6 +63,8 @@ Superadmins still need explicit owner or editor membership to create issues in a
 | Shortcut or pattern | Behavior |
 | --- | --- |
 | `Ctrl/Cmd+K` | Open global search |
+| `J` / `K` | Next / previous issue in **All Issues → Triage** |
+| `A` | Assign selected issue to me in **All Issues → Triage** |
 | `m` | Focus the comment composer |
 | `Ctrl/Cmd+B`, `I`, `E`, `K` | Bold, italic, inline code, and link in the Markdown editor |
 | Drag card | Change status |

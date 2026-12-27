@@ -46,15 +46,18 @@ The application uses TanStack Query for server state. Components do not maintain
 | Route | Purpose |
 | --- | --- |
 | `/tickets` | Kanban board |
-| `/issues` | All visible issues table |
+| `/issues` | All visible issues (Table + split-pane Triage view) |
 | `/tickets/new` | Create issue |
 | `/tickets/:id` | Full issue detail |
-| `/projects` | Projects and project management |
+| `/projects` | Paginated project cards (10/page, infinite scroll) |
 | `/projects/new` | Create project |
-| `/kinds` | Global and project kinds |
-| `/statuses` | Global and project statuses |
+| `/projects/:id` | Project details (`General`, `Global kinds`, `Swimlanes`, `Integrations`) |
+| `/kinds` | Global and project kinds (split-pane editor) |
+| `/statuses` | Global and project statuses (split-pane editor) |
+| `/integrations` | Global notification defaults (superadmin) |
+| `/settings` | Global runtime settings (superadmin) |
 | `/team` | Members, invitations, users, and audit |
-| `/account` | Profile and session management |
+| `/account` | Profile, sessions, and shortcuts cheat-sheet |
 | `/invite` | Invitation redemption |
 | `/docs` | Public embedded documentation |
 

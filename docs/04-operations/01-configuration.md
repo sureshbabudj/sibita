@@ -29,6 +29,23 @@ Sibita reads environment variables at startup. Invalid required values prevent s
 
 Boolean values accept `1`, `true`, `yes` and `0`, `false`, `no`. Unrecognized values use the documented default.
 
+## Live Runtime Settings (`/settings`)
+
+Superadmins can tune operational knobs at runtime without restarting via **Settings** (`/settings`, backed by `app_settings`):
+
+| Setting | Default | Valid Range |
+| --- | ---: | --- |
+| `ingest_rate_period_seconds` | `6` *(env fallback)* | `1..=3600` |
+| `ingest_rate_burst_size` | `10` *(env fallback)* | `1..=1000` |
+| `ingest_dedupe_minutes` | `5` | `0..=1440` (`0` disables) |
+| `session_ttl_days` | `7` | `1..=90` |
+| `invite_ttl_days` | `7` | `1..=90` |
+| `login_rate_max_per_min` | `10` | `1..=1000` |
+| `max_list_limit` | `500` | `10..=5000` |
+| `webhook_timeout_secs` | `10` | `1..=60` |
+
+Saving a changed rate or burst value swaps the affected `governor` limiter under `RwLock` and resets its active per-key buckets (accepted trade-off for rare admin updates). Infrastructure settings (`DATABASE_URL`, `PORT`, `ALLOWED_ORIGINS`, `APP_INGEST_KEY`, `READ_DB_MAX_CONNECTIONS`, SQLite `cache_size`) stay env-only.
+
 ## Database URL
 
 Use an absolute database path with Docker:

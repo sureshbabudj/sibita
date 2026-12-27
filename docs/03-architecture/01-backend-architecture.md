@@ -17,9 +17,10 @@ The backend is a Rust 2021 application built with Axum, Tokio, SQLx, and SQLite.
 | `lib.rs` | `AppState`, route table, CORS, body limits, security headers, and embedded assets |
 | `config.rs` | Parse and validate environment variables |
 | `db.rs` | Create pools, run migrations, enforce pragmas, and resolve database metadata |
-| `auth.rs` | Sessions, Argon2id, origin checks, and bounded limiters |
+| `auth.rs` | Sessions, Argon2id, origin checks, and trusted-proxy IP extraction |
+| `settings.rs` | `AppSettings`, `DynamicGovernor` (`governor` `0.10`), and live `RuntimeSettings` |
 | `audit.rs` | Transaction-safe audit event writes |
-| `notifier.rs` | Bounded Discord notification queue |
+| `notifier.rs` | Bounded notification queue with `AtomicBool` fast-path when idle |
 | `models.rs` | Serde DTOs, SQLx records, and shared input cleaners |
 | `error.rs` | Map application and database failures to JSON HTTP responses |
 | `routes/*` | Resource and action handlers |
@@ -61,7 +62,9 @@ The runtime uses Tokio's `current_thread` flavor to reduce overhead. SQLite writ
 | `trust_proxy_headers` | Whether to trust proxy IP headers |
 | `password_hash_limit` | Single-permit Argon2id concurrency guard |
 | `dummy_password_hash` | Uniform timing for unknown login identities |
-| `auth_limiter` / `invite_limiter` | Bounded TTL maps |
+| `settings` | `RuntimeSettings` with hot-reloadable `governor` limiters (ingest, auth, invite) |
+
+Ingest, auth, and invite rate limiting use direct `governor` (`0.10`, replacing `tower_governor`/`tonic`) wrapped in `RwLock<Arc<DefaultKeyedRateLimiter<String>>>`. Updating a rate or burst swaps in a fresh limiter (resetting its active buckets), and the 300 s maintenance loop runs `retain_recent()` on all three limiters.
 
 ## Request Processing
 

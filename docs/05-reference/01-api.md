@@ -35,16 +35,28 @@ All `/api/*` routes use JSON. Cookie-authenticated mutations require an exact al
 
 These routes require superadmin scope.
 
+## Global Settings
+
+| Method | Path | Purpose | Access |
+| --- | --- | --- | --- |
+| `GET` | `/api/settings` | Read active global runtime settings | Superadmin |
+| `PUT` | `/api/settings` | Persist and hot-reload global settings | Superadmin |
+
+Valid ranges: `ingest_rate_period_seconds` (`1..=3600`), `ingest_rate_burst_size` (`1..=1000`), `ingest_dedupe_minutes` (`0..=1440`, `0` disables), `session_ttl_days` (`1..=90`), `invite_ttl_days` (`1..=90`), `login_rate_max_per_min` (`1..=1000`), `max_list_limit` (`10..=5000`), `webhook_timeout_secs` (`1..=60`).
+
 ## Projects and Membership
 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET`, `POST` | `/api/projects` | List or create projects |
+| `GET` | `/api/projects/cards` | Paginated project cards with aggregated ticket counts, health, and member samples |
 | `GET`, `PATCH`, `DELETE` | `/api/projects/{id}` | Read, update, or delete project |
 | `GET`, `POST` | `/api/projects/{id}/members` | List or add project members |
 | `PATCH`, `DELETE` | `/api/projects/{project_id}/members/{user_id}` | Change or remove member |
 | `GET`, `POST` | `/api/projects/{project_id}/invitations` | List or create invitations |
 | `DELETE` | `/api/projects/{project_id}/invitations/{invite_id}` | Revoke invitation |
+
+`GET /api/projects/cards` accepts `limit` (default `10`, `1..=50`), `offset` (default `0`), `q` (name/ID filter), and `recent_ids` (comma-separated project IDs ordered first). Returns `{ items, total, has_more, portfolio }`.
 
 Invitation redemption routes:
 
@@ -102,9 +114,9 @@ Invitation redemption routes:
 | `status_id` | integer | Restrict to status |
 | `priority` | `low`, `normal`, `high` | Restrict to priority |
 | `before_id` | integer | Cursor-based backward pagination |
-| `limit` | integer | 1 to 500 rows |
+| `limit` | integer | 1 to `max_list_limit` (default 500) rows |
 
-The default limit is 50. Results are ordered by priority rank and descending ticket ID.
+The default limit matches `max_list_limit` from global settings (`500`). Results are ordered by priority rank and descending ticket ID.
 
 ## Public Ingest
 

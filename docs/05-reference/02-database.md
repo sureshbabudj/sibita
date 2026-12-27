@@ -17,6 +17,8 @@ Sibita uses SQLite with SQLx migrations and WAL journaling.
 | `0002_auth.sql` | Users, sessions, invitations, memberships, and audit |
 | `0003_issue_details.sql` | Comments, work logs, attachments, votes, watchers, and history |
 | `0004_ticket_title_description.sql` | Adds title and renames description |
+| `0005_integrations.sql` | Adds `global_integrations` and `project_integrations` |
+| `0006_app_settings.sql` | Adds single-row `app_settings` for live runtime settings |
 
 ## Core Tables
 
@@ -33,6 +35,9 @@ Sibita uses SQLite with SQLx migrations and WAL journaling.
 | `invitations` | Pending project invitations |
 | `project_members` | User roles in projects |
 | `audit_events` | Administrative and security audit history |
+| `global_integrations` | Global notification provider settings |
+| `project_integrations` | Per-project integration mode (`inherit`, `override`, `disabled`) |
+| `app_settings` | Single-row (`id = 1`) runtime limits, TTLs, and timeouts |
 
 ## Ticket Detail Tables
 

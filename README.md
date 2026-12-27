@@ -15,12 +15,15 @@ Sibita is a self-hosted issue intake, triage, and project workspace for small te
 | Runtime | Rust + Axum + SQLite |
 | Interface | React + TypeScript + Vite |
 | Platform | Linux AMD64 and ARM64 |
+| Image size | `14.74 MB` unpacked / `3.49 MB` compressed |
+| Verified `80 MiB` / `1 CPU` | Up to `1,425` sustained VUs (`30s`, `74.95 MiB` peak) |
 
 ## Why Sibita
 
 - Accept public waitlist, bug, feedback, and support submissions.
 - Organize work with projects, kinds, weighted statuses, and Kanban swimlanes.
 - Manage issues with titles, Markdown descriptions, assignees, labels, comments, work logs, attachments, votes, and watchers.
+- Configure global runtime limits, TTLs, and timeouts live from `/settings` (superadmin), and global vs. per-project notification integrations.
 - Separate project access with owner, editor, and viewer roles.
 - Protect accounts with Argon2id passwords, opaque HttpOnly sessions, exact-Origin checks, and audit events.
 - Run with one SQLite file and no Redis, external queue, or separate frontend server.

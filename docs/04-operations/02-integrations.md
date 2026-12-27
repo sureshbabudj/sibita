@@ -56,7 +56,9 @@ Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
 
 ## Notification Integrations
 
-Open **Integrations** in the workspace to configure notifications.
+- **`/integrations`** is always **global scope** (superadmin only) for workspace defaults.
+- **Per-project overrides and tests** live inside **`/projects/:id?tab=integrations`** (project owner or superadmin).
+- When no DB integration is enabled and `DISCORD_WEBHOOK_URL` is unset, `Notifier::enqueue` short-circuits via an `AtomicBool` (`0` DB queries, `0` queue pressure, `0` drop warnings). The flag refreshes at startup and on every integration write.
 
 | Provider | Configuration | Delivery |
 | --- | --- | --- |
@@ -75,7 +77,7 @@ Configuration has three project modes:
 
 Superadmins manage global defaults. Project owners manage project overrides. SMTP passwords are written to the server database, are not returned by integration list responses, and are preserved when an existing password is left blank during an update.
 
-The Integrations page can send a test notification for each provider in a project scope.
+Test notifications can be sent for each provider inside a project's **Integrations** tab.
 
 ## Issue Export
 
