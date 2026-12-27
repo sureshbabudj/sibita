@@ -2,6 +2,8 @@
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
+**Sibita** — **Si**ngle + **Bi**nary + **T**icket + **A**dmin
+
 Sibita is a self-hosted issue intake, triage, and project workspace for small teams and product builders. It combines a React interface, an Axum API, SQLite, authentication, project permissions, Discord notifications, and documentation in a lightweight deployment.
 
 **[Read the documentation](https://sureshbabudj.github.io/sibita/)**
