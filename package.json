@@ -1,6 +1,7 @@
 {
   "name": "sibita-monorepo",
   "private": true,
+  "license": "Apache-2.0",
   "scripts": {
     "dev": "concurrently -n \"UI,API\" -c \"cyan,yellow\" \"npm --prefix frontend run dev\" \"cargo watch -C backend -w src -w Cargo.toml -x 'run --bin sibita'\"",
     "build:app": "npm --prefix frontend run build",
