@@ -7,6 +7,8 @@ order: 1
 
 # Sibita
 
+**Si**ngle + **Bi**nary + **T**icket + **A**dmin
+
 Sibita is a lightweight, self-hosted issue intake and project workspace. It combines a React interface, an Axum HTTP API, SQLite persistence, authentication, and Discord notifications in one deployable Rust binary.
 
 ## Why Sibita
