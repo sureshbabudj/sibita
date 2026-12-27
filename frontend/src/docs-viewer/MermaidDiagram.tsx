@@ -207,29 +207,20 @@ function parseErDiagram(source: string): ParsedFlow | null {
     );
     if (!relation || !relation[2].includes("--")) continue;
 
-    const [, from, relationToken, to, relationshipLabel] = relation;
+    const [, from, , to] = relation;
     upsertNode(from);
     upsertNode(to);
-
-    const cardinals = relationToken.split("--");
-    const detail = [
-      cardinals[0] ? `${cardinals[0]} side` : "",
-      relationshipLabel?.trim() ?? "",
-      cardinals[1] ? `${cardinals[1]} side` : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
 
     edges.push({
       from,
       to,
-      label: detail || undefined,
+      label: undefined,
     });
   }
 
   if (nodeMap.size === 0) return null;
   return {
-    direction: "LR",
+    direction: "TB",
     nodes: [...nodeMap.values()],
     edges,
     subgraphs: [],

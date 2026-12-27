@@ -20,10 +20,6 @@ Sibita is optimized for low memory and small deployments, not distributed throug
 | Password safety | One concurrent Argon2id operation |
 | HTTP responsiveness | Discord delivery on a bounded background queue |
 
-## Benchmark Source
-
-The repository includes measured benchmark findings in [Performance benchmark findings](../performance.md). Use that file for the latest tables and historical before/after comparisons.
-
 ## Practical Capacity
 
 | Dimension | Guidance |
@@ -32,6 +28,31 @@ The repository includes measured benchmark findings in [Performance benchmark fi
 | CPU | 0.5–1 CPU handles a small team or moderate public intake |
 | SQLite | One local persistent file |
 | Horizontal scaling | Not supported against one SQLite file |
+
+## Measured Docker Profiles
+
+| Profile | Peak memory | Throughput | Key result |
+| --- | ---: | ---: | --- |
+| `64 MiB`, `0.5 CPU`, 200 VUs | 33.79 MiB | 385.4 req/s | Zero OOMs and zero HTTP 500s |
+| `128 MiB`, `1 CPU`, 200 VUs | 33.88 MiB | 776.7 req/s | Zero HTTP 500s |
+| `128 MiB`, `1 CPU`, 400 VUs | 40.30 MiB | 857.2 req/s | No OOM under the benchmark |
+| `80 MiB`, `1 CPU`, 1,000 VUs | 61.90 MiB | 822.4 req/s | Survives close to the hard memory ceiling |
+| `80 MiB`, `1 CPU`, 1,500 VUs | OOM above 80 MiB | N/A | Container killed |
+
+The benchmark used an expanded issue-management workload and disabled Discord delivery.
+
+The practical ceiling for consistently responsive interactions was approximately 200–350 continuously hammering clients on a 1 CPU host. Human traffic is substantially less concentrated, but hardware, data volume, and workload distributions should be measured for the deployment.
+
+## Optimization Evidence
+
+| Optimization | Result |
+| --- | --- |
+| Capped comments, work logs, and attachments | Reduced detail-read latency |
+| Folded vote and watch counts into the detail query | Reduced sequential SQLite round trips |
+| Added `INSERT ... RETURNING` ticket creation metadata | Removed the post-write joined read |
+| Scaled read connections to 2 on 1 core and 4 on multicore | Improved read concurrency |
+
+At 128 MiB and 1 CPU with 200 VUs, ticket detail p50 latency improved from 344.9 ms to 264.7 ms, and ticket creation p50 improved from 208.4 ms to 171.0 ms.
 
 ## Known Hot Paths
 

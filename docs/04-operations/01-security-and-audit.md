@@ -34,6 +34,39 @@ Cookie-authenticated requests derive the current user from the session. The API 
 
 Superadmins do not receive implicit owner/editor issue permissions. They must be an explicit project member to create or edit project issues.
 
+## Role and Account Guards
+
+| Guard | Enforced behavior |
+| --- | --- |
+| Last active superadmin | Disabling, deleting, or demoting the final active superadmin is rejected |
+| Last active project owner | Demoting or removing the final active owner is rejected |
+| Account disable | Account status and session deletion are committed together |
+| Account re-enable | Existing sessions are not restored; the user must sign in again |
+| Password change | All existing sessions are revoked in the same transaction |
+
+## Invitations
+
+Invitations use a 32-byte CSPRNG token delivered in the `#token=...` URL fragment. Only the SHA-256 digest is stored.
+
+| State | Meaning |
+| --- | --- |
+| Pending | Accepted by no one and not expired |
+| Accepted | Token consumed; replay is rejected |
+| Expired | Expires after 7 days |
+| Revoked | Deleted by an administrator |
+
+Acceptance is atomic:
+
+1. Validate the origin and rate limit.
+2. Hash the submitted token and locate the unique pending invitation.
+3. Begin `BEGIN IMMEDIATE`.
+4. Mark the invitation accepted.
+5. Create or reuse the user.
+6. Add the project membership.
+7. Commit the complete operation once.
+
+Existing users must match the canonical invitation email before membership is added.
+
 ## CSRF and CORS
 
 Every cookie-authenticated mutation verifies `Origin` against the exact configured origins or the request host. `/api/*` routes do not permit cross-origin browser access.

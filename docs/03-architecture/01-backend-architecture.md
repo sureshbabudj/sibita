@@ -91,3 +91,17 @@ See [Database design](../05-reference/02-database.md) for the complete schema re
 ## Shutdown
 
 The server handles SIGINT and SIGTERM, stops accepting work, aborts the maintenance loop, closes the notifier channel so queued Discord messages drain, and closes both SQLite pools.
+
+## Testing and Quality Gates
+
+Use backend tests for SQLx constraints, router authorization, origin checks, migrations, and session behavior. Integration tests build the same `build_app(state)` router used in production.
+
+| Check | Command |
+| --- | --- |
+| Compile | `cargo check --all-targets` |
+| Format | `cargo fmt --check` |
+| Lints | `cargo clippy --all-targets -- -D warnings` |
+| Tests | `cargo test` |
+| Reproducible release | `cargo build --release --locked --bin sibita` |
+
+Keep migrations immutable: add a new migration for schema changes rather than editing an applied migration.

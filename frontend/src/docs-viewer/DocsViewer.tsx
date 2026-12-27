@@ -4,6 +4,7 @@ import {
   BookOpenIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FileTextIcon,
   SearchIcon,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
@@ -52,13 +53,13 @@ export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
 
   const groupedDocs = useMemo(() => {
     const map = new Map<string, DocPage[]>();
-    for (const doc of filteredDocs) {
+    for (const doc of ALL_DOCS) {
       const list = map.get(doc.section) ?? [];
       list.push(doc);
       map.set(doc.section, list);
     }
     return [...map.entries()];
-  }, [filteredDocs]);
+  }, []);
 
   const currentIndex = ALL_DOCS.findIndex((d) => d.id === activeId);
   const currentDoc = currentIndex >= 0 ? ALL_DOCS[currentIndex] : ALL_DOCS[0];
@@ -120,6 +121,11 @@ export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && filteredDocs[0]) {
+                openDoc(filteredDocs[0]);
+              }
+            }}
             placeholder="Search docs…"
             aria-label="Search docs"
             className="h-8 w-full rounded-md border border-input bg-card pr-10 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
@@ -177,13 +183,68 @@ export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
           {currentDoc.section}
         </p>
 
-        <article>
-          <DocMarkdown
-            content={currentDoc.content}
-            onInternalLink={handleInternalLink}
-          />
-        </article>
+        {query.trim() ? (
+          <section aria-label="Documentation search results">
+            <div className="mb-6 flex items-end justify-between gap-4">
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-foreground">
+                  Search results
+                </h1>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {filteredDocs.length} {filteredDocs.length === 1 ? "page" : "pages"} matching
+                  {" "}
+                  <span className="font-medium text-foreground">“{query.trim()}”</span>
+                </p>
+              </div>
+            </div>
 
+            {filteredDocs.length === 0 ? (
+              <div className="rounded-xl border border-border bg-card px-6 py-10 text-center">
+                <SearchIcon className="mx-auto mb-3 size-5 text-muted-foreground" aria-hidden />
+                <p className="font-medium text-foreground">No matching pages</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Try a title, section, or shorter keyword.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {filteredDocs.map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    onClick={() => openDoc(doc)}
+                    className="w-full rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <div className="mb-2 flex items-center gap-2">
+                      <FileTextIcon className="size-4 shrink-0 text-primary" aria-hidden />
+                      <span className="font-mono text-[10px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
+                        {doc.section}
+                      </span>
+                    </div>
+                    <h2 className="text-base font-semibold text-foreground">
+                      <HighlightedText text={doc.title} query={query} />
+                    </h2>
+                    <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted-foreground">
+                      <HighlightedText
+                        text={getSearchSnippet(doc.content, query)}
+                        query={query}
+                      />
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        ) : (
+          <article>
+            <DocMarkdown
+              content={currentDoc.content}
+              onInternalLink={handleInternalLink}
+            />
+          </article>
+        )}
+
+        {!query.trim() && (
         <div className="mt-12 flex items-stretch justify-between gap-4 border-t border-border pt-6">
           {prevDoc ? (
             <button
@@ -225,7 +286,64 @@ export function DocsViewer({ isAuthed }: { isAuthed: boolean }) {
             <span />
           )}
         </div>
+        )}
       </main>
     </div>
   );
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function HighlightedText({ text, query }: { text: string; query: string }) {
+  const terms = [...new Set(
+    query.trim().toLowerCase().split(/\s+/).filter(Boolean),
+  )].sort((a, b) => b.length - a.length);
+
+  if (terms.length === 0) return <>{text}</>;
+
+  const pattern = new RegExp(`(${terms.map(escapeRegex).join("|")})`, "gi");
+  const parts = text.split(pattern);
+  return (
+    <>
+      {parts.map((part, index) =>
+        terms.some((term) => part.toLowerCase() === term) ? (
+          <mark
+            key={index}
+            className="rounded-[2px] bg-yellow-300/75 px-0.5 text-inherit dark:bg-yellow-500/35"
+          >
+            {part}
+          </mark>
+        ) : (
+          <span key={index}>{part}</span>
+        ),
+      )}
+    </>
+  );
+}
+
+function getSearchSnippet(content: string, query: string): string {
+  const plain = content
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[#*_`[\](){}>]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!plain) return "No text preview available.";
+
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const lower = plain.toLowerCase();
+  const matchIndex = terms.reduce((first, term) => {
+    const found = lower.indexOf(term);
+    return first < 0 ? found : found >= 0 && found < first ? found : first;
+  }, -1);
+
+  if (matchIndex < 0) {
+    return `${plain.slice(0, 220)}${plain.length > 220 ? "…" : ""}`;
+  }
+
+  const start = Math.max(0, matchIndex - 90);
+  const end = Math.min(plain.length, matchIndex + 230);
+  return `${start > 0 ? "…" : ""}${plain.slice(start, end)}${end < plain.length ? "…" : ""}`;
 }
