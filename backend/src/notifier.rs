@@ -305,7 +305,7 @@ async fn deliver_email(
     let port = config
         .get("smtp_port")
         .and_then(|value| value.as_u64())
-        .unwrap_or(587) as u16;
+        .unwrap_or(465) as u16;
     let username = config
         .get("smtp_username")
         .and_then(|value| value.as_str())

@@ -331,11 +331,11 @@ export function IntegrationDetailPanel({
                       <Input
                         id="smtp-port"
                         type="number"
-                        value={String(config.smtp_port ?? 587)}
+                        value={String(config.smtp_port ?? 465)}
                         onChange={(event) =>
                           setConfigValue(
                             "smtp_port",
-                            Number.parseInt(event.target.value, 10) || 587,
+                            Number.parseInt(event.target.value, 10) || 465,
                           )
                         }
                       />
