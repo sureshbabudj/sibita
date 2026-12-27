@@ -59,6 +59,8 @@ async fn setup() -> TestEnv {
         dummy_password_hash: auth::compute_dummy_hash(),
         auth_limiter: BoundedLimiter::default(),
         invite_limiter: BoundedLimiter::default(),
+        ingest_rate_period_seconds: 6,
+        ingest_rate_burst_size: 10,
     });
     let app = build_app(state).0;
     let admin_cookie = login_cookie(&app, ADMIN_EMAIL, ADMIN_PASS, 10).await;

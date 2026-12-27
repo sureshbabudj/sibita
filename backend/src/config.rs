@@ -28,6 +28,8 @@ pub struct Config {
     pub cookie_secure: bool,
     pub allowed_origins: Vec<String>,
     pub trust_proxy_headers: bool,
+    pub ingest_rate_period_seconds: u64,
+    pub ingest_rate_burst_size: u32,
     pub bootstrap_admin: Option<BootstrapAdmin>,
 }
 
@@ -45,6 +47,9 @@ impl Config {
         let audit_retention_days = optional_days("AUDIT_RETENTION_DAYS", Some(90))?;
         let cookie_secure = env_bool("COOKIE_SECURE", true);
         let trust_proxy_headers = env_bool("TRUST_PROXY_HEADERS", false);
+        let ingest_rate_period_seconds =
+            optional_u64("INGEST_RATE_LIMIT_PERIOD_SECONDS", 6).unwrap_or(6);
+        let ingest_rate_burst_size = optional_u32("INGEST_RATE_LIMIT_BURST_SIZE", 10).unwrap_or(10);
         let allowed_origins = env::var("ALLOWED_ORIGINS")
             .unwrap_or_default()
             .split(',')
@@ -63,6 +68,8 @@ impl Config {
             cookie_secure,
             allowed_origins,
             trust_proxy_headers,
+            ingest_rate_period_seconds,
+            ingest_rate_burst_size,
             bootstrap_admin,
         })
     }
@@ -139,4 +146,36 @@ fn optional_days(name: &str, default: Option<u32>) -> Result<Option<u32>, String
         .parse::<u32>()
         .map_err(|e| format!("Invalid {name}: {e}"))?;
     Ok(Some(days))
+}
+
+fn optional_u64(name: &str, default: u64) -> Result<u64, String> {
+    match env::var(name) {
+        Ok(value) => {
+            let parsed = value
+                .trim()
+                .parse::<u64>()
+                .map_err(|error| format!("Invalid {name}: {error}"))?;
+            if parsed == 0 {
+                return Err(format!("{name} must be greater than 0"));
+            }
+            Ok(parsed)
+        }
+        Err(_) => Ok(default),
+    }
+}
+
+fn optional_u32(name: &str, default: u32) -> Result<u32, String> {
+    match env::var(name) {
+        Ok(value) => {
+            let parsed = value
+                .trim()
+                .parse::<u32>()
+                .map_err(|error| format!("Invalid {name}: {error}"))?;
+            if parsed == 0 {
+                return Err(format!("{name} must be greater than 0"));
+            }
+            Ok(parsed)
+        }
+        Err(_) => Ok(default),
+    }
 }

@@ -19,6 +19,8 @@ Sibita reads environment variables at startup. Invalid required values prevent s
 | `COOKIE_SECURE` | No | `true` | Send the session cookie with the `Secure` attribute |
 | `ALLOWED_ORIGINS` | No | Same-host check | Comma-separated exact allowed browser origins |
 | `TRUST_PROXY_HEADERS` | No | `false` | Trust forwarding IP headers |
+| `INGEST_RATE_LIMIT_PERIOD_SECONDS` | No | `6` | Seconds for each ingest token to replenish (default 10 requests/minute) |
+| `INGEST_RATE_LIMIT_BURST_SIZE` | No | `10` | Maximum burst of public ingest requests per IP |
 | `READ_DB_MAX_CONNECTIONS` | No | 2 or 4 | Reader pool size, clamped conceptually to `1..=8` |
 | `DISCORD_WEBHOOK_URL` | No | Disabled | Valid HTTPS Discord webhook URL |
 | `TICKET_RETENTION_DAYS` | No | Disabled | Prune tickets older than this number of days |

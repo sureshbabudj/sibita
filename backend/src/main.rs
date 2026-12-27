@@ -121,6 +121,8 @@ async fn main() {
         dummy_password_hash,
         auth_limiter: BoundedLimiter::default(),
         invite_limiter: BoundedLimiter::default(),
+        ingest_rate_period_seconds: cfg.ingest_rate_period_seconds,
+        ingest_rate_burst_size: cfg.ingest_rate_burst_size,
     });
 
     let (app, prune_limiter) = build_app(Arc::clone(&state));

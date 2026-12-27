@@ -77,6 +77,8 @@ pub struct AppState {
     pub dummy_password_hash: String,
     pub auth_limiter: BoundedLimiter,
     pub invite_limiter: BoundedLimiter,
+    pub ingest_rate_period_seconds: u64,
+    pub ingest_rate_burst_size: u32,
 }
 
 #[derive(RustEmbed, Clone)]
@@ -84,11 +86,11 @@ pub struct AppState {
 struct FrontendAssets;
 
 pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'static) {
-    // Rate-limit /ingest: 1 request per 120s per IP, burst of 3.
+    // Default: 10 requests per minute per IP, burst of 10.
     let governor_conf = Arc::new(
         GovernorConfigBuilder::default()
-            .per_second(120)
-            .burst_size(3)
+            .per_second(state.ingest_rate_period_seconds)
+            .burst_size(state.ingest_rate_burst_size)
             .key_extractor(SmartIpKeyExtractor)
             .finish()
             .expect("valid governor config"),

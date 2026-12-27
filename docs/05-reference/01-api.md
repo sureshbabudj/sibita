@@ -122,7 +122,7 @@ The default limit is 50. Results are ordered by priority rank and descending tic
 }
 ```
 
-It returns `201 Created` for accepted and silent honeypot submissions, `429` for duplicate or rate-limited submissions, and `401` for a bad app key.
+It returns `201 Created` for accepted and silent honeypot submissions, `429` for duplicate or rate-limited submissions, and `401` for a bad app key. The default IP limiter permits a burst of 10 and replenishes approximately 10 requests per minute.
 
 ## Error Shape
 
