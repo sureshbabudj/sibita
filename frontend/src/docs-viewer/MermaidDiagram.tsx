@@ -1,6 +1,6 @@
 /**
- * Zero-dependency, theme-aware SVG renderer for Mermaid `flowchart` / `graph` blocks
- * (supports LR/TB/TD directions, labeled edges, box/rounded/cylinder nodes, and subgraphs).
+ * Zero-dependency, theme-aware SVG renderer for Mermaid `flowchart`, `graph`, and `erDiagram` blocks
+ * (supports LR/TB/TD directions, labeled edges, box/rounded/cylinder nodes, subgraphs, and ER relationships).
  * Keeps total docs compressed size well under the 0.5 MB cap without bundling mermaid.js (~1.1 MB gzip).
  * Falls back cleanly to a formatted <pre> block for unsupported Mermaid syntax.
  */
@@ -159,6 +159,61 @@ function parseFlowchart(source: string): ParsedFlow | null {
   const sgIds = new Set(subgraphs.map((s) => s.id));
   const nodes = [...nodeMap.values()].filter((n) => !sgIds.has(n.id));
   return { direction, nodes, edges, subgraphs };
+}
+
+function parseErDiagram(source: string): ParsedFlow | null {
+  const lines = source
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("%%"));
+
+  if (lines.length === 0 || !/^erDiagram$/i.test(lines[0])) return null;
+
+  const nodeMap = new Map<string, FlowNode>();
+  const edges: FlowEdge[] = [];
+
+  const upsertNode = (id: string) => {
+    if (!nodeMap.has(id)) {
+      nodeMap.set(id, { id, label: id, shape: "rect" });
+    }
+  };
+
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i];
+    if (line === "{" || line === "}" || line.endsWith("{")) continue;
+
+    const relation = line.match(
+      /^([A-Za-z0-9_-]+)\s+([|o}{-]+)\s+([A-Za-z0-9_-]+)\s*(?::\s*(.*))?$/,
+    );
+    if (!relation || !relation[2].includes("--")) continue;
+
+    const [, from, relationToken, to, relationshipLabel] = relation;
+    upsertNode(from);
+    upsertNode(to);
+
+    const cardinals = relationToken.split("--");
+    const detail = [
+      cardinals[0] ? `${cardinals[0]} side` : "",
+      relationshipLabel?.trim() ?? "",
+      cardinals[1] ? `${cardinals[1]} side` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+    edges.push({
+      from,
+      to,
+      label: detail || undefined,
+    });
+  }
+
+  if (nodeMap.size === 0) return null;
+  return {
+    direction: "LR",
+    nodes: [...nodeMap.values()],
+    edges,
+    subgraphs: [],
+  };
 }
 
 interface PlacedNode {
@@ -457,7 +512,9 @@ function computeLayout(flow: ParsedFlow) {
 }
 
 export function MermaidDiagram({ chart }: { chart: string }) {
-  const flow = parseFlowchart(chart);
+  const flow = chart.trimStart().startsWith("erDiagram")
+    ? parseErDiagram(chart)
+    : parseFlowchart(chart);
   if (!flow) {
     return (
       <pre className="my-4 overflow-x-auto rounded-lg border border-border bg-secondary/70 p-4 font-mono text-xs leading-6 text-foreground">
