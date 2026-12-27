@@ -6,48 +6,14 @@ import {
   PlusIcon,
   SearchIcon,
   Settings2Icon,
-  Trash2Icon,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { toast } from "sonner";
-import { GlobalKindsPicker } from "@/components/GlobalKindsPicker";
-import {
-  ProjectStatusesPicker,
-  validateStatusWeights,
-} from "@/components/ProjectStatusesPicker";
-import {
-  AlertDialog,
-  AlertDialogActionDanger,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Sheet,
-  SheetClose,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import type {
-  KindRecord,
-  ProjectRecord,
-  ProjectStatusInput,
-  StatusRecord,
-  Ticket,
-} from "@/types";
+import type { ProjectRecord, Ticket } from "@/types";
 
 interface ProjectHealthStats {
   total: number;
@@ -102,22 +68,15 @@ function folderTone(projectId: number) {
 export function ProjectsPage({
   projects,
   tickets = [],
-  globalKinds,
-  globalStatuses,
   loading,
   onSelectProject,
-  onChanged,
 }: {
   projects: ProjectRecord[];
   tickets?: Ticket[];
-  globalKinds: KindRecord[];
-  globalStatuses: StatusRecord[];
   loading: boolean;
   onSelectProject?: (projectId: number) => void;
-  onChanged: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const [editing, setEditing] = useState<ProjectRecord | null>(null);
 
   const statsByProject = useMemo(() => {
     const grouped = new Map<number, Ticket[]>();
@@ -156,18 +115,6 @@ export function ProjectsPage({
         p.kinds.some((k) => k.name.toLowerCase().includes(q)),
     );
   }, [projects, query]);
-
-  const run = async (fn: () => Promise<unknown>, okMsg: string): Promise<boolean> => {
-    try {
-      await fn();
-      toast.success(okMsg);
-      onChanged();
-      return true;
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Request failed.");
-      return false;
-    }
-  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
@@ -330,30 +277,10 @@ export function ProjectsPage({
                 statsByProject.get(project.id) ?? computeProjectStats([])
               }
               onSelect={() => onSelectProject?.(project.id)}
-              onManage={() => {
-                onSelectProject?.(project.id);
-                setEditing(project);
-              }}
             />
           ))}
         </div>
       )}
-
-      {/* Slide-over Project Settings Sheet */}
-      <Sheet open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
-        <SheetContent className="w-full max-w-xl">
-          {editing && (
-            <ProjectSettingsSheet
-              key={`${editing.id}-${editing.name}-${editing.global_kind_ids.join(",")}-${editing.statuses.map((s) => `${s.id}:${s.weight}`).join(",")}`}
-              project={editing}
-              globalKinds={globalKinds}
-              globalStatuses={globalStatuses}
-              run={run}
-              onClose={() => setEditing(null)}
-            />
-          )}
-        </SheetContent>
-      </Sheet>
     </div>
   );
 }
@@ -387,12 +314,10 @@ function ProjectCard({
   project,
   stats,
   onSelect,
-  onManage,
 }: {
   project: ProjectRecord;
   stats: ProjectHealthStats;
   onSelect: () => void;
-  onManage: () => void;
 }) {
   const shownKinds = project.kinds.slice(0, 4);
   const extraKinds = Math.max(0, project.kinds.length - shownKinds.length);
@@ -421,9 +346,13 @@ function ProjectCard({
             <FolderIcon className="size-4" />
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold text-foreground">
+            <Link
+              to={`/projects/${project.id}`}
+              onClick={onSelect}
+              className="block truncate text-sm font-semibold text-foreground hover:text-primary hover:underline"
+            >
               {project.name}
-            </h3>
+            </Link>
             <p className="font-mono text-[11px] text-muted-foreground">
               #{project.id} · {stats.open} open · {stats.resolvedPct}% resolved
             </p>
@@ -562,223 +491,21 @@ function ProjectCard({
         </Button>
         <span className="flex-1" />
         <Button
+          asChild
           variant="outline"
           size="sm"
-          onClick={onManage}
-          aria-label={`Manage ${project.name}`}
           className="h-7 shrink-0 gap-1 px-2 text-xs"
         >
-          <Settings2Icon className="size-3" aria-hidden />
-          Manage
+          <Link
+            to={`/projects/${project.id}`}
+            onClick={onSelect}
+            aria-label={`Manage ${project.name}`}
+          >
+            <Settings2Icon className="size-3" aria-hidden />
+            Manage
+          </Link>
         </Button>
       </div>
     </article>
-  );
-}
-
-function ProjectSettingsSheet({
-  project,
-  globalKinds,
-  globalStatuses,
-  run,
-  onClose,
-}: {
-  project: ProjectRecord;
-  globalKinds: KindRecord[];
-  globalStatuses: StatusRecord[];
-  run: (fn: () => Promise<unknown>, okMsg: string) => Promise<boolean>;
-  onClose: () => void;
-}) {
-  const [section, setSection] = useState<"general" | "kinds" | "statuses">("general");
-  const [draftName, setDraftName] = useState(project.name);
-  const [selectedGlobals, setSelectedGlobals] = useState<number[]>(
-    project.global_kind_ids,
-  );
-  const [draftStatuses, setDraftStatuses] = useState<ProjectStatusInput[]>(() =>
-    project.statuses.map((s) => ({ status_id: s.id, weight: s.weight })),
-  );
-
-  const localKindsCount = project.kinds.filter((k) => k.scope === "project").length;
-  const localStatuses = project.statuses.filter((s) => s.scope === "project");
-  const allSelectableStatuses = [
-    ...globalStatuses.map((s) => ({ id: s.id, name: s.name })),
-    ...localStatuses.map((s) => ({ id: s.id, name: s.name })),
-  ];
-  const dirtyName = draftName.trim() !== "" && draftName.trim() !== project.name;
-  const validGlobals = selectedGlobals.length + localKindsCount >= 1;
-  const statusValidation = validateStatusWeights(draftStatuses, allSelectableStatuses);
-
-  return (
-    <div className="flex h-full flex-col">
-      <SheetHeader>
-        <SheetTitle>{project.name}</SheetTitle>
-        <SheetDescription>
-          Project #{project.id} settings, enabled global kinds, and swimlane weights.
-        </SheetDescription>
-      </SheetHeader>
-
-      <div className="mb-4 inline-flex items-center gap-1 rounded-lg border border-border bg-secondary/50 p-1">
-        {(
-          [
-            ["general", "General"],
-            ["kinds", "Global kinds"],
-            ["statuses", "Swimlanes"],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            onClick={() => setSection(key)}
-            className={cn(
-              "flex-1 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
-              section === key
-                ? "bg-card text-foreground shadow-2xs"
-                : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div className="flex-1 space-y-5 overflow-y-auto pr-1">
-        {section === "general" && (
-          <>
-            <div className="space-y-2">
-              <Label htmlFor={`project-name-${project.id}`}>Project name</Label>
-              <Input
-                id={`project-name-${project.id}`}
-                value={draftName}
-                onChange={(e) => setDraftName(e.target.value)}
-              />
-              <Button
-                size="sm"
-                disabled={!dirtyName}
-                onClick={async () => {
-                  const ok = await run(
-                    () => api.updateProject(project.id, { name: draftName.trim() }),
-                    "Project renamed.",
-                  );
-                  if (ok) onClose();
-                }}
-              >
-                Save name
-              </Button>
-            </div>
-
-            <div className="rounded-lg border border-destructive/30 bg-alert-soft/50 p-4">
-              <p className="text-sm font-semibold text-destructive">Danger zone</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Deleting removes this project, its memberships, and its invitations.
-                Blocked while any tickets exist.
-              </p>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    aria-label={`Delete project ${project.name}`}
-                    className="mt-3 gap-1.5"
-                  >
-                    <Trash2Icon className="size-3.5" aria-hidden />
-                    Delete project
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogTitle>Delete {project.name}?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    This permanently deletes the project and removes its members and
-                    invitations. Projects with tickets cannot be deleted.
-                  </AlertDialogDescription>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel asChild>
-                      <Button variant="outline">Cancel</Button>
-                    </AlertDialogCancel>
-                    <AlertDialogActionDanger
-                      onClick={async () => {
-                        const ok = await run(
-                          () => api.deleteProject(project.id),
-                          "Project deleted.",
-                        );
-                        if (ok) onClose();
-                      }}
-                    >
-                      Delete project
-                    </AlertDialogActionDanger>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </>
-        )}
-
-        {section === "kinds" && (
-          <div className="space-y-3">
-            <GlobalKindsPicker
-              globalKinds={globalKinds}
-              selectedIds={selectedGlobals}
-              onChange={setSelectedGlobals}
-            />
-            {!validGlobals && (
-              <p className="text-xs text-destructive">
-                Select at least 1 global kind or keep a project-specific kind.
-              </p>
-            )}
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                disabled={!validGlobals}
-                onClick={async () => {
-                  const ok = await run(
-                    () =>
-                      api.updateProject(project.id, {
-                        global_kind_ids: selectedGlobals,
-                      }),
-                    "Global kinds updated.",
-                  );
-                  if (ok) onClose();
-                }}
-              >
-                Save kinds
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {section === "statuses" && (
-          <div className="space-y-3">
-            <ProjectStatusesPicker
-              globalStatuses={globalStatuses}
-              existingLocalStatuses={localStatuses}
-              selected={draftStatuses}
-              onChange={setDraftStatuses}
-            />
-            <div className="flex justify-end">
-              <Button
-                size="sm"
-                disabled={statusValidation.hasErrors}
-                onClick={async () => {
-                  const ok = await run(
-                    () => api.updateProjectStatuses(project.id, draftStatuses),
-                    "Project statuses updated.",
-                  );
-                  if (ok) onClose();
-                }}
-              >
-                Save statuses
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <SheetFooter>
-        <SheetClose asChild>
-          <Button type="button" variant="outline">
-            Close
-          </Button>
-        </SheetClose>
-      </SheetFooter>
-    </div>
   );
 }

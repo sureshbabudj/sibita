@@ -59,6 +59,7 @@ import { IntegrationsPage } from "@/pages/IntegrationsPage";
 import { NewKindPage } from "@/pages/NewKindPage";
 import { NewProjectPage } from "@/pages/NewProjectPage";
 import { NewTicketPage } from "@/pages/NewTicketPage";
+import { ProjectDetailPage } from "@/pages/ProjectDetailPage";
 import { ProjectsPage } from "@/pages/ProjectsPage";
 import { StatusesPage } from "@/pages/StatusesPage";
 import { TeamPage } from "@/pages/TeamPage";
@@ -124,6 +125,10 @@ function pageTitle(pathname: string): string {
     return id ? `Issue #${id}` : "Issue";
   }
   if (pathname.startsWith("/projects/new")) return "New project";
+  if (pathname.startsWith("/projects/")) {
+    const id = pathname.split("/")[2];
+    return id ? `Project #${id}` : "Project";
+  }
   if (pathname.startsWith("/kinds/new")) return "New kind";
   if (pathname.startsWith("/issues")) return "All Issues";
   if (pathname.startsWith("/projects")) return "Projects";
@@ -354,7 +359,9 @@ function DeskRoutes() {
         <RailIconLink to="/projects" icon={LayersIcon} label="Projects" />
         <RailIconLink to="/kinds" icon={TagIcon} label="Kinds" />
         <RailIconLink to="/statuses" icon={CircleDotIcon} label="Statuses" />
-        <RailIconLink to="/integrations" icon={CableIcon} label="Integrations" />
+        {user.is_superadmin && (
+          <RailIconLink to="/integrations" icon={CableIcon} label="Integrations" />
+        )}
         {canManageTeam && (
           <RailIconLink to="/team" icon={UsersIcon} label="Team & Access" />
         )}
@@ -452,12 +459,14 @@ function DeskRoutes() {
             count={globalStatuses.length}
             onClick={() => setSidebarOpen(false)}
           />
-          <SidebarLink
-            to="/integrations"
-            icon={CableIcon}
-            label="Integrations"
-            onClick={() => setSidebarOpen(false)}
-          />
+          {user.is_superadmin && (
+            <SidebarLink
+              to="/integrations"
+              icon={CableIcon}
+              label="Integrations"
+              onClick={() => setSidebarOpen(false)}
+            />
+          )}
           {canManageTeam && (
             <SidebarLink
               to="/team"
@@ -684,11 +693,8 @@ function DeskRoutes() {
                 <ProjectsPage
                   projects={sortedProjects}
                   tickets={roster}
-                  globalKinds={globalKinds}
-                  globalStatuses={globalStatuses}
                   loading={projectsQuery.isLoading}
                   onSelectProject={recordProject}
-                  onChanged={refreshAll}
                 />
               }
             />
@@ -699,6 +705,21 @@ function DeskRoutes() {
                   globalKinds={globalKinds}
                   globalStatuses={globalStatuses}
                   onCreated={refreshAll}
+                />
+              }
+            />
+            <Route
+              path="/projects/:id"
+              element={
+                <ProjectDetailPage
+                  user={user}
+                  projects={projects}
+                  tickets={roster}
+                  globalKinds={globalKinds}
+                  globalStatuses={globalStatuses}
+                  loading={projectsQuery.isLoading}
+                  onSelectProject={recordProject}
+                  onChanged={refreshAll}
                 />
               }
             />
@@ -732,7 +753,7 @@ function DeskRoutes() {
             />
             <Route
               path="/integrations"
-              element={<IntegrationsPage user={user} projects={projects} />}
+              element={<IntegrationsPage user={user} />}
             />
             <Route
               path="/team"
