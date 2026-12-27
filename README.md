@@ -1,77 +1,98 @@
 # Sibita
 
-Featherweight, self-hosted **issue intake, triage, and project workspace** compiled into a **single `~4.8 MB` Rust binary** (`15 MB` distroless Docker image, `3.75 MB` compressed) with SQLite storage and an embedded React UI + `/docs`.
+Sibita is a self-hosted issue intake, triage, and project workspace for small teams and product builders. It combines a React interface, an Axum API, SQLite, authentication, project permissions, Discord notifications, and documentation in a lightweight deployment.
 
-## Highlights
+**[Read the documentation](https://sureshbabudj.github.io/sibita/)**
 
-- **Ultra-low footprint:** `2.1–2.5 MiB` idle RAM, `~34 MiB` peak at 200 concurrent hammering VUs (`64–128 MiB` container ready, `0` OOMs).
-- **Single binary, zero runtime ops:** Axum 0.8 + Tokio (`current_thread`) + SQLite (WAL, dual read/write pools) + embedded React 19 / Tailwind v4 SPA and `/docs` (`rust-embed`).
-- **Per-project workflows:** Global & project-scoped **Kinds** and weighted **Statuses** that automatically generate Kanban swimlanes (`@dnd-kit/core` drag-and-drop) with duplicate-weight and dependency guards.
-- **Rich issues:** Dedicated `title` + optional Markdown `description` (zero-dependency `RichTextEditor` / safe React-element viewer), inline editing, searchable `AssigneeCombobox`, comments, work logs, votes, watchers, history, and JSON/Markdown export.
-- **Security & RBAC:** Opaque SHA-256 `HttpOnly` session cookies, Argon2id (`Semaphore::new(1)` backpressure), exact-`Origin` CSRF, CSP/`X-Frame-Options`/`no-referrer`/`nosniff`, per-project roles (`owner` / `editor` / `viewer`), single-use fragment invite links, self-service `/account`, and persistent `audit_events`.
-- **Public intake + notifications:** `POST /ingest` (`x-app-key`, honeypot, 5-min dedupe, rate limit) with background Discord webhook forwarding.
-- **Embedded documentation:** Served at `/docs` (public, lazy-loaded **`54.2 KB` gzipped** including all 25 Markdown files, GFM tables, `⌘K` search, and zero-dependency SVG Mermaid renderer).
+| | |
+| --- | --- |
+| Documentation | https://sureshbabudj.github.io/sibita/ |
+| Container image | `ghcr.io/sureshbabudj/sibita` |
+| Runtime | Rust + Axum + SQLite |
+| Interface | React + TypeScript + Vite |
+| Platform | Linux AMD64 and ARM64 |
 
-## Measured Docker Performance
+## Why Sibita
 
-Measured in `gcr.io/distroless/static-debian12` (swap disabled, `1,000` users, `50` projects, `5,000` issues, 14-endpoint workload — see [docs/performance.md](docs/performance.md)):
+- Accept public waitlist, bug, feedback, and support submissions.
+- Organize work with projects, kinds, weighted statuses, and Kanban swimlanes.
+- Manage issues with titles, Markdown descriptions, assignees, labels, comments, work logs, attachments, votes, and watchers.
+- Separate project access with owner, editor, and viewer roles.
+- Protect accounts with Argon2id passwords, opaque HttpOnly sessions, exact-Origin checks, and audit events.
+- Run with one SQLite file and no Redis, external queue, or separate frontend server.
 
-| Container Quota & Load | Idle RAM | Peak RAM | OOMKilled | Throughput | `list_tickets` p50 | `ticket_details` p50 |
-| --- | ---: | ---: | :---: | ---: | ---: | ---: |
-| `64m` / `0.5 CPU` / `200 VUs` / `60s` | `2.2 MiB` | `33.8 MiB` | `false` | **`385.4 req/s`** | `266.6 ms` | `783.0 ms` |
-| `128m` / `1 CPU` / `200 VUs` / `60s` | `2.5 MiB` | `33.9 MiB` | `false` | **`776.7 req/s`** | `95.6 ms` | `264.7 ms` |
-| `128m` / `1 CPU` / `400 VUs` / `30s` | `2.4 MiB` | `40.3 MiB` | `false` | **`857.2 req/s`** | `231.7 ms` | `673.7 ms` |
-| `80m` / `1 CPU` / `1,000 VUs` / `20s` | `2.5 MiB` | `61.9 MiB` | `false` | **`822.4 req/s`** | `796.9 ms` | `2,349.8 ms` |
+```mermaid
+flowchart LR
+    Public["Landing pages / apps"] -->|POST /ingest| Sibita
+    Team["Team browser"] -->|HTTP + cookie| Sibita
+    Sibita["Sibita binary"] --> React["Embedded React SPA"]
+    Sibita --> API["Axum API"]
+    API --> SQLite[("SQLite")]
+    API --> Discord["Discord webhook"]
+```
 
-## Quick Start — Docker
+## Quick Start with Docker
+
+Pull and run the published multi-architecture image:
 
 ```bash
-docker build -t sibita .
+mkdir -p data
 
-docker run -d --name sibita \
-  --memory=128m --memory-swap=128m --cpus=1 \
+docker run -d \
+  --name sibita \
+  --restart unless-stopped \
+  --memory=128m \
+  --memory-swap=128m \
+  --cpus=1 \
   -p 127.0.0.1:8080:8080 \
   -v "$(pwd)/data:/data" \
   -e DATABASE_URL=sqlite:/data/tickets.db?mode=rwc \
   -e APP_INGEST_KEY="$(openssl rand -hex 24)" \
-  -e ALLOWED_ORIGINS=https://sibita.example.com \
   -e COOKIE_SECURE=true \
-  -e BOOTSTRAP_ADMIN_EMAIL=admin@example.com \
-  -e BOOTSTRAP_ADMIN_USERNAME=admin \
-  -e BOOTSTRAP_ADMIN_PASSWORD=change-me-at-least-8-chars \
-  sibita
+  -e ALLOWED_ORIGINS=https://sibita.example.com \
+  -e TRUST_PROXY_HEADERS=false \
+  ghcr.io/sureshbabudj/sibita:latest
 ```
 
-> Remove `BOOTSTRAP_ADMIN_PASSWORD` after your first login. It only runs when the `users` table is empty.
+Open `https://sibita.example.com` behind an HTTPS reverse proxy.
 
-## Deploy on Coolify
+Create the initial superadmin on the first container start by setting all three bootstrap variables:
 
-1. **New Resource → Application → Git Repository** (`master` branch, Build Pack: `Dockerfile`).
-2. **Ports Exposes:** `8080` · **Health Check:** `/health` on port `8080`.
-3. **Persistent Storage:** mount a volume at **`/data`**.
-4. **Environment Variables:** set `DATABASE_URL=sqlite:/data/tickets.db?mode=rwc`, `APP_INGEST_KEY`, `ALLOWED_ORIGINS=https://your-domain`, `COOKIE_SECURE=true`, `TRUST_PROXY_HEADERS=true`, and the one-time `BOOTSTRAP_ADMIN_*` variables (remove password after signing in).
-5. **Resource Limits:** `128m` RAM (or `80m`), `0.5`–`1` CPU.
-
-## Local Development
-
-```bash
-cp .env.example .env
-cd frontend && npm ci && cd ..
-
-# Create initial superadmin (interactive CLI)
-cd backend && cargo run --bin create_admin && cd ..
-
-# Optional: seed 1,000 users, 50 projects, 1,931 memberships, 5,000 issues
-# (local testing only; shared seed password: SeedPass123!)
-npm run seed
-
-# Run API (:8080) + Vite HMR (:5173)
-npm run dev
+```dotenv
+BOOTSTRAP_ADMIN_EMAIL=admin@example.com
+BOOTSTRAP_ADMIN_USERNAME=admin
+BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-strong-password
 ```
 
-Open `http://localhost:5173` for the workspace or `http://localhost:5173/docs` for the embedded documentation.
+Bootstrap runs only when the `users` table is empty. Remove `BOOTSTRAP_ADMIN_PASSWORD` after the account is created. The published distroless image does not include a shell or bootstrap CLI.
 
-## Public Intake Example (`POST /ingest`)
+## Deploy with Coolify
+
+1. Create an application from this repository or the `ghcr.io/sureshbabudj/sibita:latest` image.
+2. Expose port `8080`.
+3. Mount a persistent volume at `/data`.
+4. Set `DATABASE_URL=sqlite:/data/tickets.db?mode=rwc`.
+5. Set a strong `APP_INGEST_KEY`.
+6. Set `COOKIE_SECURE=true`.
+7. Set `ALLOWED_ORIGINS` to the exact public HTTPS origin.
+8. Configure the reverse proxy health check as `GET /health`.
+9. Keep `TRUST_PROXY_HEADERS=false` unless the proxy overwrites forwarded IP headers.
+
+Example environment:
+
+```dotenv
+DATABASE_URL=sqlite:/data/tickets.db?mode=rwc
+APP_INGEST_KEY=replace-with-a-long-random-secret
+COOKIE_SECURE=true
+ALLOWED_ORIGINS=https://sibita.example.com
+TRUST_PROXY_HEADERS=false
+AUDIT_RETENTION_DAYS=90
+DISCORD_WEBHOOK_URL=
+```
+
+Never mount SQLite over network storage shared by multiple Sibita instances.
+
+## Public Issue Intake
 
 ```bash
 curl -X POST https://sibita.example.com/ingest \
@@ -83,53 +104,103 @@ curl -X POST https://sibita.example.com/ingest \
     "name": "Ada Lovelace",
     "email": "ada@example.com",
     "title": "Crash on launch",
-    "description": "Occurs right after login.",
+    "description": "The issue occurs after login.",
     "website": ""
   }'
 ```
 
-*(Keep `website` empty — it acts as a honeypot field.)*
+The `website` field is a honeypot. Public submissions receive the project default status and normal priority.
 
-## Environment Variables
-
-| Variable | Required | Default | Description |
-| --- | :---: | --- | --- |
-| `APP_INGEST_KEY` | Yes | — | Shared key for `POST /ingest` (`x-app-key`) |
-| `DATABASE_URL` | No | `sqlite:tickets.db?mode=rwc` | SQLite path/URI |
-| `PORT` | No | `8080` | HTTP listen port |
-| `COOKIE_SECURE` | No | `true` | Set `false` only for local HTTP testing |
-| `ALLOWED_ORIGINS` | No | *(same Host)* | Comma-separated exact origins for mutations |
-| `TRUST_PROXY_HEADERS` | No | `false` | Enable only behind a trusted reverse proxy |
-| `READ_DB_MAX_CONNECTIONS` | No | `2` (1 core) / `4` (multi-core) | Read-only SQLite pool size (`1..=8`) |
-| `DISCORD_WEBHOOK_URL` | No | *(disabled)* | Optional `https://` Discord webhook (`""` for benchmarks) |
-| `TICKET_RETENTION_DAYS` | No | *(off)* | Optional ticket auto-purge age in days (`0` disables) |
-| `AUDIT_RETENTION_DAYS` | No | `90` | Audit log auto-purge age in days (`0` disables) |
-| `BOOTSTRAP_ADMIN_EMAIL` / `_USERNAME` / `_PASSWORD` | No | — | Optional one-time initial superadmin (all 3 required together) |
-| `RUST_LOG` | No | `info` | `tracing` log filter |
-
-## Tests & Benchmarking
+## Local Development
 
 ```bash
-# Backend tests & lint
-cd backend && cargo test && cargo clippy --all-targets -- -D warnings
+cp .env.example .env
+npm ci
 
-# Frontend typecheck, build, tests, lint
-cd frontend && npx tsc --noEmit && npm run build && npm test && npm run lint
+# Terminal 1
+npm run dev
 
-# Docker cgroup load test (200 VUs, 60s, 128m RAM, 1 CPU)
-./scripts/bench-docker.sh
+# Terminal 2
+cd backend
+cargo run --bin create_admin -- \
+  admin@example.com \
+  admin \
+  replace-with-a-strong-password
 ```
+
+The frontend is served by Vite at `http://localhost:5173`. The Rust API listens on port `8080` by default.
+
+Quality and build commands:
+
+```bash
+npm --prefix frontend test
+npm --prefix frontend run build
+npm --prefix frontend run build:docs
+
+cd backend
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Build artifacts:
+
+| Artifact | Output |
+| --- | --- |
+| Application | `frontend/build/` |
+| Standalone documentation | `frontend/docs-build/` |
+| Docker application assets | Embedded in the Rust binary |
 
 ## Documentation
 
-Full guides are in [`docs/`](docs/) and embedded live at **`/docs`**:
+The hosted documentation is at https://sureshbabudj.github.io/sibita/.
 
-- **Overview:** [Introduction](docs/01-overview/01-introduction.md) · [Core Concepts](docs/01-overview/02-core-concepts.md)
-- **Getting Started:** [Setup & Installation](docs/02-getting-started/01-setup-and-installation.md) · [How to Use](docs/02-getting-started/02-how-to-use.md)
-- **Architecture:** [Backend](docs/03-architecture/01-backend-architecture.md) · [Frontend](docs/03-architecture/02-frontend-architecture.md) · [UI / UX Flow](docs/03-architecture/03-ui-ux-flow.md)
-- **Operations:** [Security & Audit](docs/04-operations/01-security-and-audit.md) · [Integrations](docs/04-operations/02-integrations.md) · [Scaling & Concurrency](docs/04-operations/03-scaling-and-concurrency.md)
-- **Benchmarks:** [Performance Findings](docs/performance.md)
+| Topic | Guide |
+| --- | --- |
+| Introduction | [Overview](docs/01-overview/01-introduction.md) |
+| Core concepts | [Projects, kinds, statuses, roles](docs/01-overview/02-core-concepts.md) |
+| Installation | [Docker and native setup](docs/02-getting-started/01-setup-and-installation.md) |
+| Local development | [Frontend and backend workflow](docs/02-getting-started/02-local-development.md) |
+| First run | [Initial project checklist](docs/02-getting-started/03-first-run.md) |
+| Architecture | [System, backend, frontend, and data model](docs/03-architecture/) |
+| Operations | [Configuration, deployment, security, scaling, backups](docs/04-operations/) |
+| API reference | [HTTP routes and payloads](docs/05-reference/01-api.md) |
+| Database | [Schema and migration reference](docs/05-reference/02-database.md) |
+| CLI and scripts | [Developer commands](docs/05-reference/03-cli-and-scripts.md) |
+| Performance | [Capacity and benchmark evidence](docs/05-reference/04-performance.md) |
+
+## Deployment Outputs
+
+| Output | Destination |
+| --- | --- |
+| Docker image | GitHub Container Registry |
+| Multi-architecture image | AMD64 and ARM64 |
+| Documentation | GitHub Pages at `gh-pages` |
+| Embedded application | Served by Sibita itself |
+
+Pushes to `master` trigger the Docker workflow and publish the standalone documentation to GitHub Pages.
+
+## Backups
+
+Back up SQLite with the online backup command:
+
+```bash
+sqlite3 /data/tickets.db \
+  ".backup '/backups/tickets-$(date +%F-%H%M%S).db'"
+```
+
+Keep environment configuration and secrets in your secret manager or deployment system. The React and Rust artifacts are reproducible; the SQLite database is application state.
+
+## Repository Layout
+
+```text
+backend/     Axum API, SQLx migrations, authentication, and Discord worker
+frontend/    React application and standalone documentation entry
+docs/        Markdown documentation source
+scripts/     Deployment and benchmark scripts
+.github/     Container and GitHub Pages workflows
+```
 
 ## License
 
-Intended as open source; add a `LICENSE` file (e.g. MIT or Apache-2.0) before public redistribution.
+No license file is currently included. Add a license before public redistribution or acceptance of contributions.
