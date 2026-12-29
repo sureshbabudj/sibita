@@ -1,19 +1,22 @@
-import { useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
-  closestCorners,
+  closestCenter,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronDownIcon,
   Columns3Icon,
   FolderIcon,
   ListIcon,
@@ -46,6 +49,15 @@ import type {
   TicketPriority,
 } from "@/types";
 
+const EMPTY_TICKETS: Ticket[] = [];
+const EMPTY_STATUSES: ProjectStatus[] = [];
+
+const boardCollisionDetection: CollisionDetection = (args) => {
+  // Fast pointer hit-test over the few column droppables; fallback supports keyboard drags.
+  const hits = pointerWithin(args);
+  return hits.length > 0 ? hits : closestCenter(args);
+};
+
 export function TicketsPage({
   user,
   projects,
@@ -53,19 +65,39 @@ export function TicketsPage({
   user: AuthUser;
   projects: ProjectRecord[];
 }) {
-  const canDeleteProject = (projectId: number) =>
-    user.is_superadmin ||
-    user.memberships.some((m) => m.project_id === projectId && m.role === "owner");
-  const canEditProject = (projectId: number) =>
-    user.is_superadmin ||
-    user.memberships.some(
-      (m) => m.project_id === projectId && (m.role === "owner" || m.role === "editor"),
-    );
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const projectParam = params.get("project_id");
   const activeProjectId = projectParam ? Number(projectParam) : null;
-  const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? null,
+    [projects, activeProjectId],
+  );
+
+  const projectMap = useMemo(() => {
+    const map = new Map<number, ProjectRecord>();
+    for (const p of projects) map.set(p.id, p);
+    return map;
+  }, [projects]);
+
+  const roleMap = useMemo(() => {
+    const map = new Map<number, "owner" | "editor" | "viewer">();
+    for (const m of user.memberships) map.set(m.project_id, m.role);
+    return map;
+  }, [user.memberships]);
+
+  const canDeleteProject = useCallback(
+    (projectId: number) => user.is_superadmin || roleMap.get(projectId) === "owner",
+    [user.is_superadmin, roleMap],
+  );
+  const canEditProject = useCallback(
+    (projectId: number) => {
+      if (user.is_superadmin) return true;
+      const role = roleMap.get(projectId);
+      return role === "owner" || role === "editor";
+    },
+    [user.is_superadmin, roleMap],
+  );
 
   const setProjectFilter = (value: string) => {
     const next = new URLSearchParams(params);
@@ -77,6 +109,7 @@ export function TicketsPage({
   const [editingId, setEditingId] = useState<number | null>(null);
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
   const [droppedTicketId, setDroppedTicketId] = useState<number | null>(null);
+  const dropTimerRef = useRef<number | null>(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -106,6 +139,16 @@ export function TicketsPage({
     }
     return [...map.values()].sort((a, b) => a.weight - b.weight || a.id - b.id);
   }, [activeProject, projects]);
+
+  const ticketsByStatus = useMemo(() => {
+    const grouped = new Map<number, Ticket[]>();
+    for (const t of allTickets) {
+      const list = grouped.get(t.status_id);
+      if (list) list.push(t);
+      else grouped.set(t.status_id, [t]);
+    }
+    return grouped;
+  }, [allTickets]);
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -179,30 +222,54 @@ export function TicketsPage({
     },
   });
 
-  const handleDragStart = (event: DragStartEvent) => {
+  const updateMutate = updateTicket.mutate;
+  const deleteMutate = deleteTicket.mutate;
+
+  const handleUpdate = useCallback(
+    (id: number, patch: TicketPatch) => updateMutate({ id, patch }),
+    [updateMutate],
+  );
+
+  const handleDelete = useCallback(
+    (id: number) => deleteMutate(id),
+    [deleteMutate],
+  );
+
+  const handleEdit = useCallback(
+    (ticket: Ticket) => setEditingId(ticket.id),
+    [],
+  );
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
     const ticket = event.active.data.current?.ticket as Ticket | undefined;
     setActiveTicket(ticket ?? null);
-  };
+  }, []);
 
-  const handleDragEnd = (event: DragEndEvent) => {
-    setActiveTicket(null);
-    const { active, over } = event;
-    if (!over) return;
-    const ticket = active.data.current?.ticket as Ticket | undefined;
-    if (!ticket) return;
-    const targetStatusId = Number(String(over.id).replace("status-", ""));
-    if (!Number.isFinite(targetStatusId) || ticket.status_id === targetStatusId) return;
+  const handleDragEnd = useCallback(
+    (event: DragEndEvent) => {
+      setActiveTicket(null);
+      const { active, over } = event;
+      if (!over) return;
+      const ticket = active.data.current?.ticket as Ticket | undefined;
+      if (!ticket) return;
+      const targetStatusId = Number(String(over.id).replace("status-", ""));
+      if (!Number.isFinite(targetStatusId) || ticket.status_id === targetStatusId) return;
 
-    const project = projects.find((p) => p.id === ticket.project_id);
-    if (!project?.statuses.some((s) => s.id === targetStatusId)) {
-      toast.error(`That status isn't enabled for ${ticket.project_name}.`);
-      return;
-    }
+      const project = projectMap.get(ticket.project_id);
+      if (!project?.statuses.some((s) => s.id === targetStatusId)) {
+        toast.error(`That status isn't enabled for ${ticket.project_name}.`);
+        return;
+      }
 
-    setDroppedTicketId(ticket.id);
-    window.setTimeout(() => setDroppedTicketId(null), 1400);
-    updateTicket.mutate({ id: ticket.id, patch: { status_id: targetStatusId } });
-  };
+      setDroppedTicketId(ticket.id);
+      if (dropTimerRef.current !== null) window.clearTimeout(dropTimerRef.current);
+      dropTimerRef.current = window.setTimeout(() => setDroppedTicketId(null), 1400);
+      updateMutate({ id: ticket.id, patch: { status_id: targetStatusId } });
+    },
+    [projectMap, updateMutate],
+  );
+
+  const handleDragCancel = useCallback(() => setActiveTicket(null), []);
 
   const issuesHref = activeProjectId
     ? `/issues?project_id=${activeProjectId}`
@@ -307,30 +374,27 @@ export function TicketsPage({
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCorners}
+          collisionDetection={boardCollisionDetection}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
-          onDragCancel={() => setActiveTicket(null)}
+          onDragCancel={handleDragCancel}
         >
           <div className="flex gap-2 overflow-x-auto pb-3" data-testid="kanban-board">
-            {columns.map((col) => {
-              const items = allTickets.filter((t) => t.status_id === col.id);
-              return (
-                <SwimlaneColumn
-                  key={col.id}
-                  col={col}
-                  items={items}
-                  activeProjectId={activeProjectId}
-                  projects={projects}
-                  canDragForProject={canEditProject}
-                  canDeleteForProject={canDeleteProject}
-                  onUpdate={(id, patch) => updateTicket.mutate({ id, patch })}
-                  onDelete={(id) => deleteTicket.mutate(id)}
-                  onEdit={(ticket) => setEditingId(ticket.id)}
-                  droppedTicketId={droppedTicketId}
-                />
-              );
-            })}
+            {columns.map((col) => (
+              <SwimlaneColumn
+                key={col.id}
+                col={col}
+                items={ticketsByStatus.get(col.id) ?? EMPTY_TICKETS}
+                activeProjectId={activeProjectId}
+                projectMap={projectMap}
+                canDragForProject={canEditProject}
+                canDeleteForProject={canDeleteProject}
+                onUpdate={handleUpdate}
+                onDelete={handleDelete}
+                onEdit={handleEdit}
+                droppedTicketId={droppedTicketId}
+              />
+            ))}
           </div>
 
           <DragOverlay dropAnimation={null}>
@@ -407,11 +471,11 @@ function BoardSkeleton({ columnCount }: { columnCount: number }) {
   );
 }
 
-function SwimlaneColumn({
+const SwimlaneColumn = memo(function SwimlaneColumn({
   col,
   items,
   activeProjectId,
-  projects,
+  projectMap,
   canDragForProject,
   canDeleteForProject,
   onUpdate,
@@ -422,7 +486,7 @@ function SwimlaneColumn({
   col: ProjectStatus;
   items: Ticket[];
   activeProjectId: number | null;
-  projects: ProjectRecord[];
+  projectMap: Map<number, ProjectRecord>;
   canDragForProject: (projectId: number) => boolean;
   canDeleteForProject: (projectId: number) => boolean;
   onUpdate: (id: number, patch: TicketPatch) => void;
@@ -479,30 +543,26 @@ function SwimlaneColumn({
         </div>
       ) : (
         <div className="flex flex-col gap-3">
-          {items.map((ticket) => {
-            const projectStatuses =
-              projects.find((p) => p.id === ticket.project_id)?.statuses ?? [];
-            return (
-              <KanbanCard
-                key={ticket.id}
-                ticket={ticket}
-                statuses={projectStatuses}
-                canDrag={canDragForProject(ticket.project_id)}
-                canDelete={canDeleteForProject(ticket.project_id)}
-                onUpdate={onUpdate}
-                onDelete={onDelete}
-                onEdit={onEdit}
-                dropped={droppedTicketId === ticket.id}
-              />
-            );
-          })}
+          {items.map((ticket) => (
+            <KanbanCard
+              key={ticket.id}
+              ticket={ticket}
+              statuses={projectMap.get(ticket.project_id)?.statuses ?? EMPTY_STATUSES}
+              canDrag={canDragForProject(ticket.project_id)}
+              canDelete={canDeleteForProject(ticket.project_id)}
+              onUpdate={onUpdate}
+              onDelete={onDelete}
+              onEdit={onEdit}
+              dropped={droppedTicketId === ticket.id}
+            />
+          ))}
         </div>
       )}
     </section>
   );
-}
+});
 
-function KanbanCard({
+const KanbanCard = memo(function KanbanCard({
   ticket,
   statuses,
   canDrag,
@@ -534,13 +594,13 @@ function KanbanCard({
       {...listeners}
       data-testid="ticket-card"
       className={cn(
-        "group rounded-md border border-border bg-card p-3 shadow-xs transition-shadow hover:border-primary/30 hover:shadow-sm",
+        "group rounded-md border border-border bg-card p-3 shadow-xs [contain-intrinsic-size:auto_132px] [content-visibility:auto] hover:border-primary/30 hover:shadow-sm",
         isDragging && "opacity-40",
         dropped && "ticket-drop-highlight",
         canDrag && "cursor-grab touch-none active:cursor-grabbing",
       )}
     >
-      {/* Top row: Kind pill (left) + Priority pill (right) */}
+      {/* Top row: Project (left) + lightweight Priority select (right) */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <FolderIcon
@@ -552,32 +612,34 @@ function KanbanCard({
           </span>
         </div>
 
-        <Select
-          value={ticket.priority}
-          onValueChange={(v) => onUpdate(ticket.id, { priority: v })}
+        <label
+          onPointerDown={(event) => event.stopPropagation()}
+          className={cn(
+            "relative inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 text-[11px] font-medium",
+            priorityPillClass(ticket.priority),
+          )}
         >
-          <SelectTrigger
+          <span
+            className={cn("size-1.5 rounded-full", priorityDotClass(ticket.priority))}
+            aria-hidden
+          />
+          <select
             aria-label={`Priority for #${ticket.id}`}
-            onPointerDown={(event) => event.stopPropagation()}
-            className={cn(
-              "h-6 w-auto gap-1 rounded-full border-0 px-2.5 text-[11px] font-medium",
-              priorityPillClass(ticket.priority),
-            )}
+            value={ticket.priority}
+            onChange={(e) => onUpdate(ticket.id, { priority: e.target.value })}
+            className="cursor-pointer appearance-none bg-transparent pr-3.5 text-[11px] font-medium outline-none"
           >
-            <span
-              className={cn("size-1.5 rounded-full", priorityDotClass(ticket.priority))}
-              aria-hidden
-            />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
             {(["low", "normal", "high"] as TicketPriority[]).map((p) => (
-              <SelectItem key={p} value={p}>
+              <option key={p} value={p} className="bg-card text-card-foreground">
                 {priorityLabel(p)}
-              </SelectItem>
+              </option>
             ))}
-          </SelectContent>
-        </Select>
+          </select>
+          <ChevronDownIcon
+            className="pointer-events-none absolute right-1.5 size-3 opacity-70"
+            aria-hidden
+          />
+        </label>
       </div>
 
       {/* Title + timestamp */}
@@ -604,25 +666,29 @@ function KanbanCard({
 
       {/* Status + quick actions row */}
       <div className="mt-3 flex items-center gap-1.5 border-t border-border/70 pt-2.5">
-        <Select
-          value={String(ticket.status_id)}
-          onValueChange={(v) => onUpdate(ticket.id, { status_id: Number(v) })}
+        <div
+          onPointerDown={(event) => event.stopPropagation()}
+          className="relative inline-flex items-center"
         >
-          <SelectTrigger
+          <select
             aria-label={`Status for #${ticket.id}`}
-            onPointerDown={(event) => event.stopPropagation()}
-            className="h-6 w-auto gap-1 rounded-md border-border bg-background px-2 text-[11px] font-medium text-card-foreground"
+            value={String(ticket.status_id)}
+            onChange={(e) =>
+              onUpdate(ticket.id, { status_id: Number(e.target.value) })
+            }
+            className="h-6 cursor-pointer appearance-none rounded-md border border-border bg-background pl-2 pr-6 text-[11px] font-medium text-card-foreground outline-none hover:border-ring/60"
           >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
             {statuses.map((s) => (
-              <SelectItem key={s.id} value={String(s.id)}>
+              <option key={s.id} value={String(s.id)} className="bg-card text-card-foreground">
                 {s.name}
-              </SelectItem>
+              </option>
             ))}
-          </SelectContent>
-        </Select>
+          </select>
+          <ChevronDownIcon
+            className="pointer-events-none absolute right-1.5 size-3 text-muted-foreground"
+            aria-hidden
+          />
+        </div>
 
         <span className="flex-1" />
 
@@ -652,7 +718,7 @@ function KanbanCard({
 
     </article>
   );
-}
+});
 
 function KanbanCardPreview({ ticket }: { ticket: Ticket }) {
   return (
