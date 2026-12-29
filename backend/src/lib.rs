@@ -34,7 +34,8 @@ use routes::{
     },
     projects::{
         add_project_member, create_project, delete_project, get_project, list_project_cards,
-        list_project_members, list_projects, remove_project_member, update_project,
+        list_project_members, list_projects, remove_project_member, search_project_members,
+        update_project,
         update_project_member_role, update_project_statuses,
     },
     settings::{get_settings, update_settings},
@@ -129,6 +130,10 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route(
             "/api/projects/{id}/members",
             get(list_project_members).post(add_project_member),
+        )
+        .route(
+            "/api/projects/{id}/members/search",
+            get(search_project_members),
         )
         .route(
             "/api/projects/{project_id}/members/{user_id}",

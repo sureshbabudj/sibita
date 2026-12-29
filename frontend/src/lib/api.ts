@@ -9,6 +9,7 @@ import type {
   KindRecord,
   LocalKindInput,
   LocalStatusInput,
+  MemberSearchPage,
   PreviewInvitation,
   ProjectCardsResponse,
   ProjectMember,
@@ -147,6 +148,21 @@ export const api = {
   // --- Members & Invitations ---
   listProjectMembers(projectId: number): Promise<ProjectMember[]> {
     return request<ProjectMember[]>(`/api/projects/${projectId}/members`);
+  },
+
+  searchProjectMembers(
+    projectId: number,
+    params: { q: string; limit?: number; offset?: number; signal?: AbortSignal },
+  ): Promise<MemberSearchPage> {
+    const qs = new URLSearchParams({
+      q: params.q,
+      limit: String(params.limit ?? 10),
+      offset: String(params.offset ?? 0),
+    });
+    return request<MemberSearchPage>(
+      `/api/projects/${projectId}/members/search?${qs.toString()}`,
+      { signal: params.signal },
+    );
   },
 
   addProjectMember(

@@ -337,6 +337,8 @@ pub async fn test_project_integration(
         description: "This is a test notification from Sibita.".to_string(),
         assignee_id: None,
         assignee_username: None,
+        actor_user_id: Some(user.id),
+        comment_author: None,
     };
     let timeout_secs = state.settings.snapshot().webhook_timeout_secs;
     let http = reqwest::Client::builder()

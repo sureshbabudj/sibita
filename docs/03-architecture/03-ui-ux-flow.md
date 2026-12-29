@@ -44,8 +44,9 @@ Clicking an issue title opens the slide-over. Clicking the issue ID navigates to
 1. Create or select a project.
 2. Enable global kinds and add project-local kinds.
 3. Configure enabled statuses and unique weights.
-4. Add project members with owner, editor, or viewer roles.
-5. Create, import, or ingest issues.
+4. Manage project members from `/projects/:id?tab=users` (reusing the **Add existing user** and **Invite link** slide-over sheets from Team & Access) with owner, editor, or viewer roles.
+5. Configure shared SMTP in `/integrations`, then set per-project email `status_rules` (including **Deleted**), comment/`@mention` toggles, and branding in `/projects/:id?tab=integrations`.
+6. Create, import, or ingest issues.
 
 ## Role Matrix
 
@@ -66,6 +67,7 @@ Superadmins still need explicit owner or editor membership to create issues in a
 | `J` / `K` | Next / previous issue in **All Issues → Triage** |
 | `A` | Assign selected issue to me in **All Issues → Triage** |
 | `m` | Focus the comment composer |
+| `@username` | Autocomplete active project members in comments (triggers at 2+ chars, 500ms debounce, 10/page scroll lazy load) |
 | `Ctrl/Cmd+B`, `I`, `E`, `K` | Bold, italic, inline code, and link in the Markdown editor |
 | Drag card | Change status |
 | Issue title | Open slide-over |

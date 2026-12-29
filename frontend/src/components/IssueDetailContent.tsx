@@ -1081,6 +1081,7 @@ export function IssueDetailContent({
                               <RichTextEditor
                                 compact
                                 rows={2}
+                                mentionProjectId={ticket.project_id}
                                 maxLength={2000}
                                 value={editingCommentBody}
                                 onChange={setEditingCommentBody}
@@ -1364,6 +1365,7 @@ export function IssueDetailContent({
                 id={commentInputId}
                 compact
                 rows={2}
+                mentionProjectId={ticket.project_id}
                 maxLength={2000}
                 value={commentBody}
                 onChange={setCommentBody}

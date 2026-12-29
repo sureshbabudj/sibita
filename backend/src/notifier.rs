@@ -23,6 +23,7 @@ pub enum NotificationEvent {
     Created,
     Assigned,
     StatusChanged,
+    Commented,
     Deleted,
     Test,
 }
@@ -43,6 +44,8 @@ pub struct TicketNotification {
     pub description: String,
     pub assignee_id: Option<i64>,
     pub assignee_username: Option<String>,
+    pub actor_user_id: Option<i64>,
+    pub comment_author: Option<String>,
 }
 
 #[derive(Clone)]
@@ -133,7 +136,22 @@ struct IntegrationSetting {
     config: serde_json::Value,
 }
 
-pub fn merge_email_inherit(global: &serde_json::Value, project: &serde_json::Value) -> serde_json::Value {
+const PROJECT_EMAIL_KEYS: [&str; 9] = [
+    "notify_on_assign",
+    "notify_on_comment",
+    "notify_on_mention",
+    "status_rules",
+    "brand_name",
+    "brand_color",
+    "logo_url",
+    "intro_text",
+    "footer_text",
+];
+
+pub fn merge_email_inherit(
+    global: &serde_json::Value,
+    project: &serde_json::Value,
+) -> serde_json::Value {
     let mut merged = serde_json::Map::new();
     if let Some(g) = global.as_object() {
         for key in [
@@ -150,15 +168,7 @@ pub fn merge_email_inherit(global: &serde_json::Value, project: &serde_json::Val
         }
     }
     if let Some(p) = project.as_object() {
-        for key in [
-            "notify_on_assign",
-            "status_rules",
-            "brand_name",
-            "brand_color",
-            "logo_url",
-            "intro_text",
-            "footer_text",
-        ] {
+        for key in PROJECT_EMAIL_KEYS {
             if let Some(val) = p.get(key) {
                 merged.insert(key.to_string(), val.clone());
             }
@@ -170,15 +180,7 @@ pub fn merge_email_inherit(global: &serde_json::Value, project: &serde_json::Val
 pub fn pick_email_project_fields(config: &serde_json::Value) -> serde_json::Value {
     let mut kept = serde_json::Map::new();
     if let Some(obj) = config.as_object() {
-        for key in [
-            "notify_on_assign",
-            "status_rules",
-            "brand_name",
-            "brand_color",
-            "logo_url",
-            "intro_text",
-            "footer_text",
-        ] {
+        for key in PROJECT_EMAIL_KEYS {
             if let Some(val) = obj.get(key) {
                 kept.insert(key.to_string(), val.clone());
             }
@@ -531,6 +533,71 @@ fn collect_status_rule_ids(config: &serde_json::Value, status_key: &str) -> Vec<
     ids
 }
 
+const MAX_MENTIONS_PER_COMMENT: usize = 20;
+
+fn parse_mentions(body: &str) -> Vec<String> {
+    let bytes = body.as_bytes();
+    let mut i = 0;
+    let mut in_inline_code = false;
+    let mut in_fenced_code = false;
+    let mut mentions = Vec::new();
+    let mut seen = HashSet::new();
+
+    while i < bytes.len() {
+        if bytes[i..].starts_with(b"```") {
+            in_fenced_code = !in_fenced_code;
+            i += 3;
+            continue;
+        }
+        if !in_fenced_code && bytes[i] == b'`' {
+            in_inline_code = !in_inline_code;
+            i += 1;
+            continue;
+        }
+        if in_fenced_code || in_inline_code {
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b'@' {
+            let preceded_ok = i == 0 || {
+                let prev = bytes[i - 1];
+                !(prev.is_ascii_alphanumeric() || matches!(prev, b'_' | b'-' | b'.'))
+            };
+            if preceded_ok {
+                let start = i + 1;
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || matches!(bytes[end], b'_' | b'-' | b'.'))
+                {
+                    end += 1;
+                }
+                let mut token_end = end;
+                while token_end > start && bytes[token_end - 1] == b'.' {
+                    token_end -= 1;
+                }
+                let len = token_end - start;
+                if (1..=32).contains(&len) {
+                    if let Ok(raw) = std::str::from_utf8(&bytes[start..token_end]) {
+                        let lower = raw.to_ascii_lowercase();
+                        if seen.insert(lower.clone()) {
+                            mentions.push(lower);
+                            if mentions.len() >= MAX_MENTIONS_PER_COMMENT {
+                                break;
+                            }
+                        }
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+
+    mentions
+}
+
 async fn resolve_email_recipients(
     db: &SqlitePool,
     config: &serde_json::Value,
@@ -560,6 +627,58 @@ async fn resolve_email_recipients(
                     .await
                     .map_err(|e| format!("Failed to resolve assignee email: {e}"))?;
             Ok(row.into_iter().map(|(email,)| email).collect())
+        }
+        NotificationEvent::Commented => {
+            let mut emails = Vec::new();
+            let mut seen = HashSet::new();
+
+            if config_bool(config, "notify_on_comment", true) {
+                if let Some(aid) = item.assignee_id {
+                    if Some(aid) != item.actor_user_id {
+                        if let Some((addr,)) = sqlx::query_as::<_, (String,)>(
+                            "SELECT email FROM users WHERE id = ? AND is_active = 1",
+                        )
+                        .bind(aid)
+                        .fetch_optional(db)
+                        .await
+                        .map_err(|e| format!("Failed to resolve assignee email: {e}"))?
+                        {
+                            push_unique(&mut emails, &mut seen, &addr);
+                        }
+                    }
+                }
+            }
+
+            if config_bool(config, "notify_on_mention", true) {
+                let mentions = parse_mentions(&item.description);
+                if !mentions.is_empty() {
+                    let mut qb = sqlx::QueryBuilder::new(
+                        "SELECT u.id, u.email
+                         FROM project_members pm
+                         JOIN users u ON u.id = pm.user_id
+                         WHERE pm.project_id = ",
+                    );
+                    qb.push_bind(item.project_id);
+                    qb.push(" AND u.is_active = 1 AND LOWER(u.username) IN (");
+                    let mut sep = qb.separated(", ");
+                    for m in mentions {
+                        sep.push_bind(m);
+                    }
+                    sep.push_unseparated(")");
+                    let rows: Vec<(i64, String)> = qb
+                        .build_query_as()
+                        .fetch_all(db)
+                        .await
+                        .map_err(|e| format!("Failed to resolve mentioned users: {e}"))?;
+                    for (uid, addr) in rows {
+                        if Some(uid) != item.actor_user_id {
+                            push_unique(&mut emails, &mut seen, &addr);
+                        }
+                    }
+                }
+            }
+
+            Ok(emails)
         }
         NotificationEvent::Test => {
             if let Some(rules) = config.get("status_rules").and_then(|v| v.as_array()) {
@@ -595,6 +714,7 @@ fn email_subject(item: &TicketNotification) -> String {
         NotificationEvent::StatusChanged => {
             format!("[{}] Status -> {}: {}", item.project, item.status, item.title)
         }
+        NotificationEvent::Commented => format!("[{}] Comment on: {}", item.project, item.title),
         NotificationEvent::Deleted => format!("[{}] Deleted: {}", item.project, item.title),
         NotificationEvent::Test => format!("[{}] Integration test", item.project),
     }
@@ -622,10 +742,18 @@ fn render_email_bodies(config: &serde_json::Value, item: &TicketNotification) ->
         .filter(|s| !s.is_empty())
         .unwrap_or(&default_footer);
 
+    let comment_event_label;
     let event_label = match item.event {
         NotificationEvent::Created => "New issue created",
         NotificationEvent::Assigned => "Issue assigned to you",
         NotificationEvent::StatusChanged => "Issue status changed",
+        NotificationEvent::Commented => {
+            comment_event_label = format!(
+                "New comment by {}",
+                item.comment_author.as_deref().unwrap_or("a teammate")
+            );
+            &comment_event_label
+        }
         NotificationEvent::Deleted => "Issue deleted",
         NotificationEvent::Test => "Test notification",
     };
@@ -866,6 +994,8 @@ mod tests {
             description: "é".repeat(2500),
             assignee_id: None,
             assignee_username: None,
+            actor_user_id: None,
+            comment_author: None,
         };
         let out = format_discord_message(&n);
         assert_eq!(out.chars().count(), DISCORD_CONTENT_LIMIT);
@@ -903,6 +1033,8 @@ mod tests {
             description: "Line 1\n<b>bold</b>".into(),
             assignee_id: Some(7),
             assignee_username: Some("bob".into()),
+            actor_user_id: None,
+            comment_author: None,
         };
         let config = json!({
             "brand_name": "MealShift Ops",
@@ -941,6 +1073,8 @@ mod tests {
             description: String::new(),
             assignee_id: None,
             assignee_username: None,
+            actor_user_id: None,
+            comment_author: None,
         };
         let config = json!({
             "smtp_host": "mail.smtp2go.com",
@@ -1004,6 +1138,8 @@ mod tests {
             description: String::new(),
             assignee_id: None,
             assignee_username: None,
+            actor_user_id: None,
+            comment_author: None,
         };
 
         // Nothing configured -> no email triggered on Created
@@ -1099,7 +1235,7 @@ mod tests {
         let deleted_item = TicketNotification {
             event: NotificationEvent::Deleted,
             status_key: "deleted".into(),
-            ..created
+            ..created.clone()
         };
         let r = resolve_email_recipients(&pools.read, &deleted_cfg, &deleted_item)
             .await
@@ -1109,5 +1245,42 @@ mod tests {
             .await
             .expect("resolve empty deleted rule");
         assert!(r.is_empty());
+
+        // Commented: notifies assignee + @mentioned members, excluding actor & deduping
+        let comment_from_dev = TicketNotification {
+            event: NotificationEvent::Commented,
+            assignee_id: Some(owner_id),
+            assignee_username: Some("owner".into()),
+            actor_user_id: Some(dev_id),
+            comment_author: Some("dev".into()),
+            description: "cc @owner @dev @ghost mail@example.com `@owner`".into(),
+            ..created.clone()
+        };
+        let r = resolve_email_recipients(&pools.read, &json!({}), &comment_from_dev)
+            .await
+            .expect("resolve comment recipients");
+        assert_eq!(r, vec!["owner@meal.test"]);
+
+        // Commented by assignee with no other mentions -> skipped (no self-email)
+        let self_comment = TicketNotification {
+            event: NotificationEvent::Commented,
+            assignee_id: Some(owner_id),
+            actor_user_id: Some(owner_id),
+            comment_author: Some("owner".into()),
+            description: "Checking this @owner".into(),
+            ..created
+        };
+        let r = resolve_email_recipients(&pools.read, &json!({}), &self_comment)
+            .await
+            .expect("resolve self comment");
+        assert!(r.is_empty());
+    }
+
+    #[test]
+    fn parse_mentions_ignores_emails_and_code() {
+        let out = parse_mentions(
+            "Hey @Alice. check email@domain.com, `@bob`, ```\n@carol\n``` and @alice again + @dave_1",
+        );
+        assert_eq!(out, vec!["alice", "dave_1"]);
     }
 }

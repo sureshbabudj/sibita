@@ -46,6 +46,18 @@ export interface ProjectMember {
   role: ProjectRole;
 }
 
+export interface MemberSearchItem {
+  user_id: number;
+  username: string;
+  email: string;
+}
+
+export interface MemberSearchPage {
+  items: MemberSearchItem[];
+  total: number;
+  has_more: boolean;
+}
+
 export interface InvitationView {
   id: number;
   project_id: number;

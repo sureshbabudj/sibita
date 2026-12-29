@@ -23,7 +23,8 @@ Sibita is a self-hosted issue intake, triage, and project workspace for small te
 - Accept public waitlist, bug, feedback, and support submissions.
 - Organize work with projects, kinds, weighted statuses, and Kanban swimlanes.
 - Manage issues with titles, Markdown descriptions, assignees, labels, comments, work logs, attachments, votes, and watchers.
-- Configure global runtime limits, TTLs, and timeouts live from `/settings` (superadmin), and global vs. per-project notification integrations.
+- Configure global runtime limits, TTLs, and timeouts live from `/settings` (superadmin), shared SMTP in `/integrations`, and per-project email status/delete/comment/`@mention` rules + branded HTML templates in `/projects/:id?tab=integrations` (plus Discord, Slack, and generic webhooks).
+- Local notification sandbox via `npm run dev:mail` (Mailpit SMTP `:1025` / UI `:8025` + `webhook-tester` `:5175`).
 - Separate project access with owner, editor, and viewer roles.
 - Protect accounts with Argon2id passwords, opaque HttpOnly sessions, exact-Origin checks, and audit events.
 - Run with one SQLite file and no Redis, external queue, or separate frontend server.

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   BoldIcon,
   CodeIcon,
@@ -11,7 +11,9 @@ import {
   QuoteIcon,
   SquareCodeIcon,
 } from "lucide-react";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import type { MemberSearchItem } from "@/types";
 
 type FormatAction =
   | { label: string; icon: typeof BoldIcon; kind: "wrap"; before: string; after: string; fallback: string }
@@ -33,6 +35,29 @@ const FORMAT_ACTIONS: FormatAction[] = [
  * Stores compact plain text (friendly to SQLite, search, and Copy Markdown)
  * with safe React-element preview rendering (no dangerouslySetInnerHTML).
  */
+interface ActiveMention {
+  start: number;
+  end: number;
+  query: string;
+}
+
+const MENTION_CHAR_RE = /[A-Za-z0-9_.-]/;
+
+function findActiveMention(text: string, cursor: number): ActiveMention | null {
+  let start = cursor;
+  while (start > 0 && MENTION_CHAR_RE.test(text[start - 1])) {
+    start--;
+  }
+  if (start === 0 || text[start - 1] !== "@") return null;
+  const atIndex = start - 1;
+  if (atIndex > 0 && MENTION_CHAR_RE.test(text[atIndex - 1])) return null;
+  return {
+    start: atIndex,
+    end: cursor,
+    query: text.slice(start, cursor),
+  };
+}
+
 export function RichTextEditor({
   id,
   value,
@@ -43,6 +68,7 @@ export function RichTextEditor({
   compact = false,
   disabled = false,
   maxLength,
+  mentionProjectId,
   className,
 }: {
   id?: string;
@@ -54,10 +80,144 @@ export function RichTextEditor({
   compact?: boolean;
   disabled?: boolean;
   maxLength?: number;
+  mentionProjectId?: number;
   className?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const [preview, setPreview] = useState(false);
+  const [activeMention, setActiveMention] = useState<ActiveMention | null>(null);
+  const [mentionItems, setMentionItems] = useState<MemberSearchItem[]>([]);
+  const [mentionHasMore, setMentionHasMore] = useState(false);
+  const [mentionLoading, setMentionLoading] = useState(false);
+  const [mentionLoadingMore, setMentionLoadingMore] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const mentionReqRef = useRef(0);
+  const mentionAbortRef = useRef<AbortController | null>(null);
+
+  const mentionQuery =
+    mentionProjectId && activeMention && activeMention.query.length >= 2
+      ? activeMention.query
+      : null;
+
+  // Debounce member lookup by 500ms and require at least 2 characters.
+  useEffect(() => {
+    if (!mentionProjectId || !mentionQuery) {
+      mentionAbortRef.current?.abort();
+      return;
+    }
+
+    const reqId = ++mentionReqRef.current;
+    const timer = window.setTimeout(() => {
+      mentionAbortRef.current?.abort();
+      const controller = new AbortController();
+      mentionAbortRef.current = controller;
+      setMentionLoading(true);
+      api
+        .searchProjectMembers(mentionProjectId, {
+          q: mentionQuery,
+          limit: 10,
+          offset: 0,
+          signal: controller.signal,
+        })
+        .then((page) => {
+          if (reqId !== mentionReqRef.current) return;
+          setMentionItems(page.items);
+          setMentionHasMore(page.has_more);
+          setMentionIndex(0);
+        })
+        .catch(() => {
+          if (reqId !== mentionReqRef.current) return;
+          setMentionItems([]);
+          setMentionHasMore(false);
+        })
+        .finally(() => {
+          if (reqId === mentionReqRef.current) setMentionLoading(false);
+        });
+    }, 500);
+
+    return () => {
+      window.clearTimeout(timer);
+      mentionAbortRef.current?.abort();
+    };
+  }, [mentionProjectId, mentionQuery]);
+
+  const loadMoreMentions = () => {
+    if (
+      !mentionProjectId ||
+      !mentionQuery ||
+      !mentionHasMore ||
+      mentionLoading ||
+      mentionLoadingMore
+    ) {
+      return;
+    }
+    const reqId = mentionReqRef.current;
+    setMentionLoadingMore(true);
+    api
+      .searchProjectMembers(mentionProjectId, {
+        q: mentionQuery,
+        limit: 10,
+        offset: mentionItems.length,
+      })
+      .then((page) => {
+        if (reqId !== mentionReqRef.current) return;
+        setMentionItems((prev) => {
+          const seen = new Set(prev.map((m) => m.user_id));
+          return [...prev, ...page.items.filter((m) => !seen.has(m.user_id))];
+        });
+        setMentionHasMore(page.has_more);
+      })
+      .catch(() => {
+        if (reqId !== mentionReqRef.current) return;
+        setMentionHasMore(false);
+      })
+      .finally(() => {
+        if (reqId === mentionReqRef.current) setMentionLoadingMore(false);
+      });
+  };
+
+  const insertMention = (member: MemberSearchItem) => {
+    if (!activeMention) return;
+    const inserted = `@${member.username} `;
+    const next = `${value.slice(0, activeMention.start)}${inserted}${value.slice(activeMention.end)}`;
+    const nextCursor = activeMention.start + inserted.length;
+    onChange(next);
+    setActiveMention(null);
+    setMentionItems([]);
+    setMentionHasMore(false);
+    requestAnimationFrame(() => {
+      ref.current?.focus();
+      ref.current?.setSelectionRange(nextCursor, nextCursor);
+    });
+  };
+
+  const clearMentionState = () => {
+    mentionAbortRef.current?.abort();
+    setActiveMention(null);
+    setMentionItems([]);
+    setMentionHasMore(false);
+    setMentionLoading(false);
+    setMentionLoadingMore(false);
+    setMentionIndex(0);
+  };
+
+  const syncMentionAtCursor = (text: string, el: HTMLTextAreaElement | null) => {
+    if (!mentionProjectId || !el) {
+      clearMentionState();
+      return;
+    }
+    const cursor = el.selectionStart ?? text.length;
+    const next = findActiveMention(text, cursor);
+    if (!next || next.query.length < 2) {
+      mentionAbortRef.current?.abort();
+      setMentionItems([]);
+      setMentionHasMore(false);
+      setMentionLoading(false);
+      setMentionLoadingMore(false);
+      setMentionIndex(0);
+    }
+    setActiveMention(next);
+  };
 
   const applyWrap = (before: string, after: string, fallback: string) => {
     const el = ref.current;
@@ -98,7 +258,35 @@ export function RichTextEditor({
     });
   };
 
+  const showMentionPopup =
+    Boolean(mentionProjectId && mentionQuery && !preview) &&
+    (mentionLoading || mentionItems.length > 0);
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showMentionPopup && mentionItems.length > 0) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setMentionIndex((idx) => (idx + 1) % mentionItems.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setMentionIndex(
+          (idx) => (idx - 1 + mentionItems.length) % mentionItems.length,
+        );
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        insertMention(mentionItems[mentionIndex] ?? mentionItems[0]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setActiveMention(null);
+        return;
+      }
+    }
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     const key = e.key.toLowerCase();
     if (key === "b") {
@@ -181,22 +369,91 @@ export function RichTextEditor({
           )}
         </div>
       ) : (
-        <textarea
-          ref={ref}
-          id={id}
-          rows={rows}
-          value={value}
-          maxLength={maxLength}
-          disabled={disabled}
-          onKeyDown={onKeyDown}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={placeholder}
-          aria-label={ariaLabel}
-          className={cn(
-            "block w-full resize-y bg-transparent px-3 py-2 text-sm leading-relaxed text-card-foreground placeholder:text-muted-foreground focus:outline-none",
-            compact ? "min-h-16" : "min-h-28",
+        <div className="relative">
+          <textarea
+            ref={ref}
+            id={id}
+            rows={rows}
+            value={value}
+            maxLength={maxLength}
+            disabled={disabled}
+            onKeyDown={onKeyDown}
+            onChange={(e) => {
+              onChange(e.target.value);
+              syncMentionAtCursor(e.target.value, e.target);
+            }}
+            onClick={(e) => syncMentionAtCursor(value, e.currentTarget)}
+            onKeyUp={(e) => {
+              if (
+                e.key === "ArrowLeft" ||
+                e.key === "ArrowRight" ||
+                e.key === "Home" ||
+                e.key === "End"
+              ) {
+                syncMentionAtCursor(value, e.currentTarget);
+              }
+            }}
+            onBlur={() => {
+              window.setTimeout(() => setActiveMention(null), 150);
+            }}
+            placeholder={placeholder}
+            aria-label={ariaLabel}
+            className={cn(
+              "block w-full resize-y bg-transparent px-3 py-2 text-sm leading-relaxed text-card-foreground placeholder:text-muted-foreground focus:outline-none",
+              compact ? "min-h-16" : "min-h-28",
+            )}
+          />
+          {showMentionPopup && (
+            <div
+              role="listbox"
+              aria-label="Mention project member"
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+                  loadMoreMentions();
+                }
+              }}
+              className="mt-0.5 max-h-52 overflow-y-auto border-t border-border bg-card p-1"
+            >
+              {mentionLoading && mentionItems.length === 0 ? (
+                <p className="px-2.5 py-2 text-xs text-muted-foreground">
+                  Searching members…
+                </p>
+              ) : (
+                mentionItems.map((member, idx) => (
+                  <button
+                    key={member.user_id}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === mentionIndex}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      insertMention(member);
+                    }}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-2 rounded px-2.5 py-1.5 text-left text-xs transition-colors",
+                      idx === mentionIndex
+                        ? "bg-primary-soft text-primary"
+                        : "text-foreground hover:bg-secondary",
+                    )}
+                  >
+                    <span className="truncate font-medium">
+                      @{member.username}
+                    </span>
+                    <span className="truncate font-mono text-[11px] text-muted-foreground">
+                      {member.email}
+                    </span>
+                  </button>
+                ))
+              )}
+              {mentionLoadingMore && (
+                <p className="px-2.5 py-1.5 text-center text-[11px] text-muted-foreground">
+                  Loading more…
+                </p>
+              )}
+            </div>
           )}
-        />
+        </div>
       )}
     </div>
   );
@@ -414,6 +671,40 @@ function renderInline(text: string): ReactNode[] {
         </a>
       );
     }
-    return part;
+    return renderMentions(part, idx);
   });
+}
+
+const MENTION_TOKEN_RE = /(^|[^A-Za-z0-9_.-])@([A-Za-z0-9_.-]{1,32})/g;
+
+function renderMentions(text: string, keyPrefix: number): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  MENTION_TOKEN_RE.lastIndex = 0;
+  while ((match = MENTION_TOKEN_RE.exec(text)) !== null) {
+    const prefix = match[1];
+    const rawUser = match[2];
+    const trimmed = rawUser.replace(/\.+$/, "");
+    const trailingDots = rawUser.slice(trimmed.length);
+    if (!trimmed) continue;
+    const matchStart = match.index + prefix.length;
+    if (matchStart > lastIndex) {
+      nodes.push(text.slice(lastIndex, matchStart));
+    }
+    nodes.push(
+      <span
+        key={`${keyPrefix}-m-${matchStart}`}
+        className="rounded bg-primary-soft px-1 py-0.5 font-medium text-primary"
+      >
+        @{trimmed}
+      </span>,
+    );
+    if (trailingDots) nodes.push(trailingDots);
+    lastIndex = matchStart + 1 + rawUser.length;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes.length > 0 ? nodes : [text];
 }

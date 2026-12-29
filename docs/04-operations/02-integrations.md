@@ -62,10 +62,48 @@ Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
 
 | Provider | Configuration | Delivery |
 | --- | --- | --- |
-| Discord | Webhook URL | Discord-formatted ticket notification |
-| Slack | Incoming webhook URL | Slack text message |
-| Generic webhook | Endpoint URL | JSON `ticket.created` event |
-| Email | SMTP host, port, `tls_mode`, username, password, from address, recipients | SMTP text email |
+| Discord | Webhook URL | Discord-formatted ticket notification (`Created` / `Test`) |
+| Slack | Incoming webhook URL | Slack text message (`Created` / `Test`) |
+| Generic webhook | Endpoint URL | JSON `ticket.created` event (`Created` / `Test`) |
+| Email | Global SMTP + per-project rules & branding | Branded HTML + plain-text email |
+
+### Global vs. Project Email Settings
+
+- **Global (`/integrations` → Email):** SMTP connection only (`smtp_host`, `smtp_port`, `tls_mode`, `smtp_username`, `smtp_password`, `from_email`).
+- **Project (`/projects/:id?tab=integrations` → Email):** Owns **notification rules** and **email branding**, whether inheriting global SMTP (`mode: "inherit"`) or using custom SMTP (`mode: "override"`).
+
+| Mode | Email Behavior |
+| --- | --- |
+| Inherit | Uses global SMTP credentials with this project's rules and branding |
+| Override | Uses custom SMTP credentials stored for this project, plus its rules and branding |
+| Disabled | Disables email notifications for this project |
+
+### Email Routing Rules
+
+No email is sent implicitly to owners — recipients must be explicitly configured (except direct assignment and comment notifications):
+
+| Trigger | Key | Recipients |
+| --- | --- | --- |
+| Created / Status changed | `status_rules` (`[{ status_key, recipient_user_ids }]`) | Active project members matched by the issue's status key (covers both initial status on create and transitions) |
+| Deleted *(owner/superadmin only)* | `status_rules` with `status_key: "deleted"` | Active project members selected on the **Deleted (on delete)** rule |
+| Assigned | `notify_on_assign` *(default `true`)* | Newly assigned active user only |
+| Comment added | `notify_on_comment` *(default `true`)* | Issue assignee (skipped when the assignee authored the comment) |
+| `@username` mention | `notify_on_mention` *(default `true`)* | Tagged active project members (skipped for self-mentions; deduplicated with assignee) |
+| Test | `Send test` | First non-empty set from `status_rules` (or legacy `recipients`) |
+
+Comment mentions ignore inline/fenced code and email addresses (`foo@bar.com`), trim trailing dots, enforce 1–32 ASCII username chars, and cap at **20** unique mentions per comment. Only `POST /api/tickets/{id}/comments` notifies; comment edits remain silent.
+
+### Email Template & Branding
+
+Emails are sent as `multipart/alternative` (plain text + table-safe HTML) with all dynamic text HTML-escaped:
+
+| Field | Default | Validation / Notes |
+| --- | --- | --- |
+| `brand_name` | Project name | Shown in header and default footer |
+| `brand_color` | `#3525CD` | Strictly `#RRGGBB` hex |
+| `logo_url` | None | Optional `http://` or `https://` URL |
+| `intro_text` | Empty | Optional paragraph rendered above the issue card |
+| `footer_text` | `Sent by {brand_name}` | Plain text rendered in footer |
 
 ### SMTP Security Modes (`tls_mode`)
 
@@ -79,7 +117,7 @@ Plaintext `tls_mode: "none"` is only allowed when `smtp_host` is `localhost`, `1
 
 Use a **dedicated, revocable SMTP user** and configure **DKIM + SPF** on your sending domain (merge SPF into your existing `v=spf1` TXT record — never add two) to prevent spoofing and Gmail `via` warnings.
 
-Configuration has three project modes:
+### Project Modes (Discord, Slack, Generic Webhook)
 
 | Mode | Behavior |
 | --- | --- |
@@ -87,9 +125,9 @@ Configuration has three project modes:
 | Override | Use provider settings stored for the project |
 | Disabled | Do not deliver notifications to this provider |
 
-Superadmins manage global defaults. Project owners manage project overrides. SMTP passwords are stored in the SQLite database (`config_json`), are redacted from API responses (`""`), and are preserved when left blank during an update. Because webhook URLs are not currently filtered by scheme or private-IP range, only grant superadmin or project-owner roles to trusted users.
+Superadmins manage global defaults and any project. Project owners manage project overrides, email rules, and branding. SMTP passwords are stored in the SQLite database (`config_json`), are redacted from API responses (`""`), and are preserved when left blank during an update. Because webhook URLs are not currently filtered by scheme or private-IP range, only grant superadmin or project-owner roles to trusted users.
 
-Test notifications can be sent for each provider inside **Integrations** (global) or a project's **Integrations** tab.
+Test notifications can be sent for each provider inside a project's **Integrations** tab (including Email while inheriting global SMTP).
 
 ## Issue Export
 

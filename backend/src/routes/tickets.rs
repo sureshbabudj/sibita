@@ -167,6 +167,8 @@ pub async fn create_ticket(
         description: description.clone(),
         assignee_id: None,
         assignee_username: None,
+        actor_user_id: None,
+        comment_author: None,
     });
 
     let ticket = Ticket {
@@ -436,6 +438,8 @@ pub async fn update_ticket(
                 description: effective_description.clone(),
                 assignee_id: next_assignee_id,
                 assignee_username: next_assignee_name.clone(),
+                actor_user_id: Some(user.id),
+                comment_author: None,
             });
         }
         if status_changed_now {
@@ -454,6 +458,8 @@ pub async fn update_ticket(
                 description: effective_description,
                 assignee_id: next_assignee_id,
                 assignee_username: next_assignee_name,
+                actor_user_id: Some(user.id),
+                comment_author: None,
             });
         }
     }
@@ -521,6 +527,8 @@ pub async fn delete_ticket(
         description: cur.description,
         assignee_id: cur.assignee_id,
         assignee_username: cur.assignee_username,
+        actor_user_id: Some(user.id),
+        comment_author: None,
     });
 
     Ok(StatusCode::NO_CONTENT)

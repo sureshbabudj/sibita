@@ -137,6 +137,9 @@ Passwords, session tokens, invitation tokens, and cookie values must not be writ
 - **Sender authentication:** Configure **DKIM** and merge **SPF** into your single `v=spf1` DNS record for your `From` domain so mail is authenticated and avoids `via` warnings.
 - **Database & backup access:** SMTP passwords and webhook URLs live inside SQLite `config_json` (`global_integrations` / `project_integrations`). API responses redact `smtp_password`, so restrict filesystem access to `/data` and encrypt off-host backups.
 - **Webhook URL trust (SSRF):** Saved Slack, Discord, and generic webhook URLs are not currently filtered for HTTPS-only or private IP ranges. Treat superadmin and project-owner roles as trusted operators, and avoid pasting untrusted endpoints.
+- **Email template safety:** All dynamic fields in HTML email templates are HTML-escaped, `brand_color` is restricted to `#RRGGBB`, and `logo_url` allows only `http://` or `https://`.
+- **Comment `@mentions`:** Mention parsing skips code spans/blocks and email addresses, caps at `20` unique mentions per comment, excludes self-mentions, and resolves strictly against active members of that ticket's project (no cross-project lookup or spam).
+- **Issue deletion:** Only project owners and superadmins can delete tickets (`Role::Owner`). Editors and viewers cannot delete.
 - **Local sandboxes:** Keep dev capture tools (Mailpit, `webhook-tester`) bound strictly to `127.0.0.1` — never expose them publicly.
 
 See [Configuration](./01-configuration.md) and [Deployment](./02-deployment.md) before production exposure.

@@ -5,9 +5,10 @@ use crate::{
     models::{
         clean_http_url, trim_cap, CreateAttachmentPayload, CreateCommentPayload,
         CreateWorkLogPayload, TicketAssignee, TicketAttachment, TicketComment, TicketDetails,
-        TicketHistoryEntry, TicketWorkLog, UpdateWorkLogPayload, VoteToggleResponse,
-        WatchToggleResponse,
+        TicketHistoryEntry, TicketPriority, TicketWorkLog, UpdateWorkLogPayload,
+        VoteToggleResponse, WatchToggleResponse,
     },
+    notifier::{NotificationEvent, TicketNotification},
     AppState,
 };
 use axum::{
@@ -171,6 +172,56 @@ pub async fn create_comment(
     .bind(comment_id)
     .fetch_one(&state.read_db)
     .await?;
+
+    if let Ok(Some(meta)) = sqlx::query_as::<_, (String, String, String, String, String, String, String, Option<i64>, Option<String>)>(
+        "SELECT p.name, k.name, s.name, s.key, t.priority, t.title, t.email,
+                t.assignee_id, u.username
+         FROM tickets t
+         JOIN projects p ON p.id = t.project_id
+         JOIN kinds k ON k.id = t.kind_id
+         JOIN statuses s ON s.id = t.status_id
+         LEFT JOIN users u ON u.id = t.assignee_id
+         WHERE t.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.read_db)
+    .await
+    {
+        let (
+            project_name,
+            kind_name,
+            status_name,
+            status_key,
+            priority_str,
+            title,
+            reporter_email,
+            assignee_id,
+            assignee_username,
+        ) = meta;
+        let priority = match priority_str.as_str() {
+            "high" => TicketPriority::High,
+            "low" => TicketPriority::Low,
+            _ => TicketPriority::Normal,
+        };
+        state.notifier.enqueue(TicketNotification {
+            event: NotificationEvent::Commented,
+            project_id,
+            project: project_name,
+            kind: kind_name,
+            status: status_name,
+            status_key,
+            old_status: None,
+            priority,
+            name: comment.username.clone(),
+            email: reporter_email,
+            title,
+            description: text,
+            assignee_id,
+            assignee_username,
+            actor_user_id: Some(user.id),
+            comment_author: Some(comment.username.clone()),
+        });
+    }
 
     Ok((StatusCode::CREATED, Json(comment)))
 }

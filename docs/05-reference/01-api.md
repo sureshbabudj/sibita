@@ -51,7 +51,8 @@ Valid ranges: `ingest_rate_period_seconds` (`1..=3600`), `ingest_rate_burst_size
 | `GET`, `POST` | `/api/projects` | List or create projects |
 | `GET` | `/api/projects/cards` | Paginated project cards with aggregated ticket counts, health, and member samples |
 | `GET`, `PATCH`, `DELETE` | `/api/projects/{id}` | Read, update, or delete project |
-| `GET`, `POST` | `/api/projects/{id}/members` | List or add project members |
+| `GET`, `POST` | `/api/projects/{id}/members` | List or add project members (`Role::Owner`) |
+| `GET` | `/api/projects/{id}/members/search` | Paginated active member search (`q` ≥ 2 chars, `limit` 1–50 default 10, `offset`; `Role::Viewer`) |
 | `PATCH`, `DELETE` | `/api/projects/{project_id}/members/{user_id}` | Change or remove member |
 | `GET`, `POST` | `/api/projects/{project_id}/invitations` | List or create invitations |
 | `DELETE` | `/api/projects/{project_id}/invitations/{invite_id}` | Revoke invitation |
@@ -69,11 +70,11 @@ Invitation redemption routes:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/integrations` | List global Discord, Slack, webhook, and email settings |
+| `GET` | `/api/integrations` | List global Discord, Slack, webhook, and email SMTP settings |
 | `PUT` | `/api/integrations/{provider}` | Update a global provider setting |
-| `GET` | `/api/projects/{project_id}/integrations` | List effective project provider settings |
-| `PUT` | `/api/projects/{project_id}/integrations/{provider}` | Set inherit, override, or disabled mode |
-| `POST` | `/api/projects/{project_id}/integrations/{provider}/test` | Send a test notification |
+| `GET` | `/api/projects/{project_id}/integrations` | List effective project provider settings (merges global SMTP with project email rules/branding on `inherit`) |
+| `PUT` | `/api/projects/{project_id}/integrations/{provider}` | Set inherit, override, or disabled mode (preserves project email rules/branding on `inherit`) |
+| `POST` | `/api/projects/{project_id}/integrations/{provider}/test` | Send a test notification (works in `inherit` mode for email) |
 
 ## Kinds and Statuses
 

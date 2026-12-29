@@ -782,6 +782,102 @@ pub async fn delete_project(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(serde::Deserialize)]
+pub struct MemberSearchParams {
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+    pub offset: Option<i64>,
+}
+
+#[derive(serde::Serialize)]
+pub struct MemberSearchItem {
+    pub user_id: i64,
+    pub username: String,
+    pub email: String,
+}
+
+#[derive(serde::Serialize)]
+pub struct MemberSearchPage {
+    pub items: Vec<MemberSearchItem>,
+    pub total: i64,
+    pub has_more: bool,
+}
+
+pub async fn search_project_members(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Path(project_id): Path<i64>,
+    Query(params): Query<MemberSearchParams>,
+) -> Result<Json<MemberSearchPage>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+    require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
+
+    let q = params.q.unwrap_or_default();
+    let trimmed = q.trim();
+    if trimmed.chars().count() < 2 {
+        return Ok(Json(MemberSearchPage {
+            items: Vec::new(),
+            total: 0,
+            has_more: false,
+        }));
+    }
+
+    let limit = params.limit.unwrap_or(10).clamp(1, 50);
+    let offset = params.offset.unwrap_or(0).max(0);
+    let escaped = trimmed
+        .to_ascii_lowercase()
+        .replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_");
+    let pattern = format!("%{escaped}%");
+
+    let (total,): (i64,) = sqlx::query_as(
+        "SELECT COUNT(*)
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         WHERE pm.project_id = ? AND u.is_active = 1
+           AND (LOWER(u.username) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')",
+    )
+    .bind(project_id)
+    .bind(&pattern)
+    .bind(&pattern)
+    .fetch_one(&state.read_db)
+    .await?;
+
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT u.id, u.username, u.email
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         WHERE pm.project_id = ? AND u.is_active = 1
+           AND (LOWER(u.username) LIKE ? ESCAPE '\\' OR LOWER(u.email) LIKE ? ESCAPE '\\')
+         ORDER BY u.username COLLATE NOCASE ASC, u.id ASC
+         LIMIT ? OFFSET ?",
+    )
+    .bind(project_id)
+    .bind(&pattern)
+    .bind(&pattern)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&state.read_db)
+    .await?;
+
+    let items: Vec<MemberSearchItem> = rows
+        .into_iter()
+        .map(|(user_id, username, email)| MemberSearchItem {
+            user_id,
+            username,
+            email,
+        })
+        .collect();
+    let has_more = offset + (items.len() as i64) < total;
+
+    Ok(Json(MemberSearchPage {
+        items,
+        total,
+        has_more,
+    }))
+}
+
 pub async fn list_project_members(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,

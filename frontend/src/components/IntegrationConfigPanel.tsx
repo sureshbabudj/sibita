@@ -771,6 +771,10 @@ function EmailRulesSection({
   const statusRules = readStatusRules(config.status_rules);
   const assignEnabled =
     typeof config.notify_on_assign === "boolean" ? config.notify_on_assign : true;
+  const commentEnabled =
+    typeof config.notify_on_comment === "boolean" ? config.notify_on_comment : true;
+  const mentionEnabled =
+    typeof config.notify_on_mention === "boolean" ? config.notify_on_mention : true;
   const statuses = project?.statuses ?? [];
   const hasDeletedStatus = statuses.some(
     (st) => st.key.toLowerCase() === "deleted",
@@ -824,23 +828,59 @@ function EmailRulesSection({
         </p>
       </div>
 
-      {/* Assigned notification */}
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-background/50 px-3 py-2.5">
-        <input
-          type="checkbox"
-          checked={assignEnabled}
-          onChange={(event) => setConfigValue("notify_on_assign", event.target.checked)}
-          className="mt-0.5 size-4 accent-primary"
-        />
-        <span className="min-w-0">
-          <span className="block text-sm font-medium text-foreground">
-            When an issue is assigned
+      {/* Assigned & comment notifications */}
+      <div className="space-y-2">
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-background/50 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={assignEnabled}
+            onChange={(event) => setConfigValue("notify_on_assign", event.target.checked)}
+            className="mt-0.5 size-4 accent-primary"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">
+              When an issue is assigned
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              Sent directly to the assigned user.
+            </span>
           </span>
-          <span className="block text-xs text-muted-foreground">
-            Sent directly to the assigned user.
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-background/50 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={commentEnabled}
+            onChange={(event) => setConfigValue("notify_on_comment", event.target.checked)}
+            className="mt-0.5 size-4 accent-primary"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">
+              When a comment is added
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              Sent to the assignee (skipped when the assignee comments).
+            </span>
           </span>
-        </span>
-      </label>
+        </label>
+
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-background/50 px-3 py-2.5">
+          <input
+            type="checkbox"
+            checked={mentionEnabled}
+            onChange={(event) => setConfigValue("notify_on_mention", event.target.checked)}
+            className="mt-0.5 size-4 accent-primary"
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">
+              When someone is @mentioned in a comment
+            </span>
+            <span className="block text-xs text-muted-foreground">
+              Sent to tagged project members (skipped for self-mentions).
+            </span>
+          </span>
+        </label>
+      </div>
 
       {/* Status rules (covers both newly created issues and status changes) */}
       <div className="space-y-2.5 border-t border-border pt-4">

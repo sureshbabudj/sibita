@@ -115,6 +115,8 @@ pub async fn ingest_ticket(
         description,
         assignee_id: None,
         assignee_username: None,
+        actor_user_id: None,
+        comment_author: None,
     });
 
     Ok((
