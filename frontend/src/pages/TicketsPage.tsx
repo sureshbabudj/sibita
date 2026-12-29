@@ -156,13 +156,16 @@ export function TicketsPage({
     onMutate: async ({ id, patch }) => {
       // Update cache synchronously before awaiting cancelQueries so the card
       // never flashes back to its origin swimlane on drop.
-      const snap = qc.getQueriesData<Ticket[]>({ queryKey: ["tickets"] });
+      const snap = qc
+        .getQueriesData<unknown>({ queryKey: ["tickets"] })
+        .filter((entry): entry is [readonly unknown[], Ticket[]] =>
+          Array.isArray(entry[1]),
+        );
       const nextProject =
         patch.project_id != null
           ? projects.find((p) => p.id === patch.project_id)
           : undefined;
       for (const [key, data] of snap) {
-        if (!data) continue;
         qc.setQueryData<Ticket[]>(
           key,
           data.map((t) => {
@@ -205,10 +208,17 @@ export function TicketsPage({
     mutationFn: (id: number) => api.deleteTicket(id),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: ["tickets"] });
-      const snap = qc.getQueriesData<Ticket[]>({ queryKey: ["tickets"] });
-      qc.setQueriesData<Ticket[]>({ queryKey: ["tickets"] }, (prev) =>
-        prev ? prev.filter((t) => t.id !== id) : prev,
-      );
+      const snap = qc
+        .getQueriesData<unknown>({ queryKey: ["tickets"] })
+        .filter((entry): entry is [readonly unknown[], Ticket[]] =>
+          Array.isArray(entry[1]),
+        );
+      for (const [key, data] of snap) {
+        qc.setQueryData<Ticket[]>(
+          key,
+          data.filter((t) => t.id !== id),
+        );
+      }
       return { snap };
     },
     onError: (err, _v, ctx) => {

@@ -230,6 +230,23 @@ function mockFetch({
         { status: 201, headers: { "Content-Type": "application/json" } },
       );
     }
+    if (url.pathname === "/api/tickets/counts" && method === "GET") {
+      return new Response(
+        JSON.stringify({
+          all: tickets.length,
+          triage: 1,
+          mine: 0,
+          open_by_project: projects.map((p) => ({
+            project_id: p.id,
+            open: tickets.filter((t) => t.project_id === p.id).length,
+          })),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (/^\/api\/tickets\/\d+$/.test(url.pathname) && (method === "PATCH" || method === "DELETE")) {
+      return new Response(null, { status: method === "DELETE" ? 204 : 200 });
+    }
     if (url.pathname === "/api/kinds" && method === "GET") {
       return new Response(JSON.stringify(globalKinds), {
         status: 200,
@@ -376,5 +393,44 @@ describe("App workspace", () => {
     await user.click(screen.getByRole("button", { name: /sign in/i }));
 
     expect(await screen.findByText(/invalid email or password/i)).toBeInTheDocument();
+  });
+
+  it("dispatches PATCH and DELETE on the board even with ticket counts cached under ['tickets']", async () => {
+    const fetchMock = mockFetch();
+    const user = userEvent.setup();
+    render(<App initialEntries={["/tickets"]} />);
+
+    const board = await screen.findByTestId("kanban-board");
+    await within(board).findByText("Crash on launch");
+
+    // Ensure the non-array counts query is populated under the ["tickets"] prefix.
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(([input]) =>
+          String(input).startsWith("/api/tickets/counts"),
+        ),
+      ).toBe(true),
+    );
+
+    const statusSelect = screen.getByLabelText("Status for #7");
+    await user.selectOptions(statusSelect, "2");
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === "/api/tickets/7" && init?.method === "PATCH",
+        ),
+      ).toBe(true),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Delete issue #7" }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([input, init]) =>
+            String(input) === "/api/tickets/7" && init?.method === "DELETE",
+        ),
+      ).toBe(true),
+    );
   });
 });

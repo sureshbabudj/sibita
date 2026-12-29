@@ -20,9 +20,10 @@ export function TicketDetailPage({
   const qc = useQueryClient();
 
   const cachedTicket = useMemo(() => {
-    const queries = qc.getQueriesData<Ticket[]>({ queryKey: ["tickets"] });
+    const queries = qc.getQueriesData<unknown>({ queryKey: ["tickets"] });
     for (const [, list] of queries) {
-      const hit = list?.find((t) => t.id === ticketId);
+      if (!Array.isArray(list)) continue;
+      const hit = (list as Ticket[]).find((t) => t.id === ticketId);
       if (hit) return hit;
     }
     return undefined;
