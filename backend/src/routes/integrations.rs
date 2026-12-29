@@ -2,7 +2,10 @@ use crate::{
     auth::{check_origin, require_auth, require_project_role, require_superadmin, Role},
     error::AppError,
     models::{IntegrationConfigView, IntegrationUpdatePayload},
-    notifier::{test_integration_delivery, TicketNotification},
+    notifier::{
+        merge_email_inherit, pick_email_project_fields, test_integration_delivery,
+        NotificationEvent, TicketNotification,
+    },
     AppState,
 };
 use axum::{
@@ -187,10 +190,15 @@ pub async fn list_project_integrations(
                     enabled != 0
                 };
                 let effective_config = if inherited {
-                    global_row
+                    let global_cfg = global_row
                         .as_ref()
                         .and_then(|row| serde_json::from_str(&row.1).ok())
-                        .unwrap_or_else(|| json!({}))
+                        .unwrap_or_else(|| json!({}));
+                    if provider == "email" {
+                        merge_email_inherit(&global_cfg, &config)
+                    } else {
+                        global_cfg
+                    }
                 } else {
                     config
                 };
@@ -235,7 +243,9 @@ pub async fn update_project_integration(
     }
 
     let config = if body.mode == "inherit" {
-        if let Some((config_json,)) = sqlx::query_as::<_, (String,)>(
+        if provider == "email" {
+            pick_email_project_fields(&body.config)
+        } else if let Some((config_json,)) = sqlx::query_as::<_, (String,)>(
             "SELECT config_json FROM global_integrations WHERE provider = ?",
         )
         .bind(&provider)
@@ -288,7 +298,7 @@ pub async fn test_project_integration(
         ));
     }
     let config = if body.mode == "inherit" {
-        if let Some((config_json,)) = sqlx::query_as::<_, (String,)>(
+        let global_cfg = if let Some((config_json,)) = sqlx::query_as::<_, (String,)>(
             "SELECT config_json FROM global_integrations WHERE provider = ?",
         )
         .bind(&provider)
@@ -298,6 +308,11 @@ pub async fn test_project_integration(
             serde_json::from_str(&config_json).unwrap_or_else(|_| json!({}))
         } else {
             json!({})
+        };
+        if provider == "email" {
+            merge_email_inherit(&global_cfg, &body.config)
+        } else {
+            global_cfg
         }
     } else {
         merge_project_config(&state.read_db, project_id, &provider, body.config).await?
@@ -308,22 +323,27 @@ pub async fn test_project_integration(
         .await?
         .ok_or(AppError::NotFound)?;
     let item = TicketNotification {
+        event: NotificationEvent::Test,
         project_id,
         project: project_name.0,
         kind: "test".to_string(),
         status: "New".to_string(),
+        status_key: "new".to_string(),
+        old_status: None,
         priority: crate::models::TicketPriority::Normal,
         name: "Sibita".to_string(),
         email: String::new(),
         title: "Integration test".to_string(),
         description: "This is a test notification from Sibita.".to_string(),
+        assignee_id: None,
+        assignee_username: None,
     };
     let timeout_secs = state.settings.snapshot().webhook_timeout_secs;
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .build()
         .map_err(|error| AppError::bad_request(error.to_string()))?;
-    test_integration_delivery(&http, &provider, &config, &item)
+    test_integration_delivery(&state.read_db, &http, &provider, &config, &item)
         .await
         .map_err(AppError::bad_request)?;
     Ok(StatusCode::NO_CONTENT)

@@ -48,6 +48,20 @@ cd backend
 cargo run --bin create_admin
 ```
 
+## Notification Sandbox (Mailpit + Webhook Tester)
+
+Start the local-only Docker capture stack (bound to `127.0.0.1`):
+
+```bash
+npm run dev:mail
+```
+
+- **Mailpit UI:** `http://localhost:8025` (plain SMTP on `127.0.0.1:1025`)
+  - In **Integrations → Email**, set **SMTP host** `127.0.0.1`, **Security** `None — local only (port 1025)`, leave username/password blank.
+- **Webhook Tester UI:** `http://localhost:5175` (use generated URLs for Slack, Discord, or Generic webhook tests).
+
+If Sibita itself runs inside Docker, replace `127.0.0.1` / `localhost` with `host.docker.internal`. Stop with `docker compose -f docker-compose.dev.yml down`.
+
 ## Seeded Development Data
 
 ```bash

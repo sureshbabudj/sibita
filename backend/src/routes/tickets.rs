@@ -6,7 +6,7 @@ use crate::{
         clean_labels, trim_cap, CreateTicketPayload, ListParams, Ticket, TicketPriority,
         UpdatePayload,
     },
-    notifier::TicketNotification,
+    notifier::{NotificationEvent, TicketNotification},
     AppState,
 };
 use axum::{
@@ -41,6 +41,8 @@ struct CurrentTicketMeta {
     assignee_id: Option<i64>,
     assignee_username: Option<String>,
     labels: String,
+    name: String,
+    email: String,
     title: String,
     description: String,
 }
@@ -151,15 +153,20 @@ pub async fn create_ticket(
     .await?;
 
     state.notifier.enqueue(TicketNotification {
+        event: NotificationEvent::Created,
         project_id: body.project_id,
         project: meta.project_name.clone(),
         kind: meta.kind_name.clone(),
         status: meta.status_name.clone(),
+        status_key: meta.status_key.clone(),
+        old_status: None,
         priority,
         name: name.clone(),
         email: email.clone(),
         title: title.clone(),
         description: description.clone(),
+        assignee_id: None,
+        assignee_username: None,
     });
 
     let ticket = Ticket {
@@ -201,7 +208,7 @@ pub async fn update_ticket(
                 t.kind_id, k.name AS kind_name,
                 t.status_id, s.name AS status_name,
                 t.priority, t.assignee_id, u.username AS assignee_username,
-                t.labels, t.title, t.description
+                t.labels, t.name, t.email, t.title, t.description
          FROM tickets t
          JOIN projects p ON p.id = t.project_id
          JOIN kinds k ON k.id = t.kind_id
@@ -291,8 +298,8 @@ pub async fn update_ticket(
     .bind(body.project_id)
     .bind(body.kind_id)
     .bind(body.status_id)
-    .bind(body.name.map(|s| trim_cap(&s, 100)))
-    .bind(body.email.map(|s| trim_cap(&s, 150)))
+    .bind(body.name.as_deref().map(|s| trim_cap(s, 100)))
+    .bind(body.email.as_deref().map(|s| trim_cap(s, 150)))
     .bind(cleaned_title.as_deref())
     .bind(cleaned_description.as_deref())
     .bind(body.priority)
@@ -307,6 +314,38 @@ pub async fn update_ticket(
     if res.rows_affected() == 0 {
         return Err(AppError::NotFound);
     }
+
+    let effective_project_name = next_project_name
+        .clone()
+        .unwrap_or_else(|| cur.project_name.clone());
+    let effective_kind_name = next_kind_name
+        .clone()
+        .unwrap_or_else(|| cur.kind_name.clone());
+    let effective_status_name = next_status_name
+        .clone()
+        .unwrap_or_else(|| cur.status_name.clone());
+    let effective_priority = body.priority.unwrap_or(match cur.priority.as_str() {
+        "high" => TicketPriority::High,
+        "low" => TicketPriority::Low,
+        _ => TicketPriority::Normal,
+    });
+    let effective_name = body
+        .name
+        .as_deref()
+        .map(|s| trim_cap(s, 100))
+        .unwrap_or_else(|| cur.name.clone());
+    let effective_email = body
+        .email
+        .as_deref()
+        .map(|s| trim_cap(s, 150))
+        .unwrap_or_else(|| cur.email.clone());
+    let effective_title = cleaned_title.clone().unwrap_or_else(|| cur.title.clone());
+    let effective_description = cleaned_description
+        .clone()
+        .unwrap_or_else(|| cur.description.clone());
+    let assigned_now =
+        assignee_change && next_assignee_id != cur.assignee_id && next_assignee_id.is_some();
+    let status_changed_now = next_status_id != cur.status_id;
 
     let mut changes: Vec<(&str, String, String)> = Vec::new();
     if let Some(pname) = next_project_name {
@@ -333,7 +372,9 @@ pub async fn update_ticket(
         changes.push((
             "assignee",
             cur.assignee_username.unwrap_or_else(|| "Unassigned".into()),
-            next_assignee_name.unwrap_or_else(|| "Unassigned".into()),
+            next_assignee_name
+                .clone()
+                .unwrap_or_else(|| "Unassigned".into()),
         ));
     }
     if let Some(ref lbl) = cleaned_labels {
@@ -371,6 +412,52 @@ pub async fn update_ticket(
     }
 
     tx.commit().await?;
+
+    if assigned_now || status_changed_now {
+        let status_key: String = sqlx::query_scalar("SELECT key FROM statuses WHERE id = ?")
+            .bind(next_status_id)
+            .fetch_optional(&state.read_db)
+            .await?
+            .unwrap_or_default();
+
+        if assigned_now {
+            state.notifier.enqueue(TicketNotification {
+                event: NotificationEvent::Assigned,
+                project_id: next_project_id,
+                project: effective_project_name.clone(),
+                kind: effective_kind_name.clone(),
+                status: effective_status_name.clone(),
+                status_key: status_key.clone(),
+                old_status: None,
+                priority: effective_priority,
+                name: effective_name.clone(),
+                email: effective_email.clone(),
+                title: effective_title.clone(),
+                description: effective_description.clone(),
+                assignee_id: next_assignee_id,
+                assignee_username: next_assignee_name.clone(),
+            });
+        }
+        if status_changed_now {
+            state.notifier.enqueue(TicketNotification {
+                event: NotificationEvent::StatusChanged,
+                project_id: next_project_id,
+                project: effective_project_name,
+                kind: effective_kind_name,
+                status: effective_status_name,
+                status_key,
+                old_status: Some(cur.status_name),
+                priority: effective_priority,
+                name: effective_name,
+                email: effective_email,
+                title: effective_title,
+                description: effective_description,
+                assignee_id: next_assignee_id,
+                assignee_username: next_assignee_name,
+            });
+        }
+    }
+
     Ok(StatusCode::OK)
 }
 
@@ -382,16 +469,26 @@ pub async fn delete_ticket(
     check_origin(&headers, &state.allowed_origins)?;
     let user = require_auth(&state.read_db, &headers).await?;
 
-    let row: Option<(i64,)> = sqlx::query_as("SELECT project_id FROM tickets WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&state.read_db)
-        .await?;
-    let Some((project_id,)) = row else {
-        return Err(AppError::NotFound);
-    };
+    let cur = sqlx::query_as::<_, CurrentTicketMeta>(
+        "SELECT t.project_id, p.name AS project_name,
+                t.kind_id, k.name AS kind_name,
+                t.status_id, s.name AS status_name,
+                t.priority, t.assignee_id, u.username AS assignee_username,
+                t.labels, t.name, t.email, t.title, t.description
+         FROM tickets t
+         JOIN projects p ON p.id = t.project_id
+         JOIN kinds k ON k.id = t.kind_id
+         JOIN statuses s ON s.id = t.status_id
+         LEFT JOIN users u ON u.id = t.assignee_id
+         WHERE t.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(&state.read_db)
+    .await?
+    .ok_or(AppError::NotFound)?;
 
     // Only project owners (or superadmin) can delete tickets; owners may delete regardless of status.
-    require_project_role(&state.read_db, &user, project_id, Role::Owner).await?;
+    require_project_role(&state.read_db, &user, cur.project_id, Role::Owner).await?;
 
     let mut tx = db::begin_immediate(&state.write_db).await?;
     let res = sqlx::query("DELETE FROM tickets WHERE id = ?")
@@ -403,5 +500,28 @@ pub async fn delete_ticket(
     }
 
     tx.commit().await?;
+
+    let priority = match cur.priority.as_str() {
+        "high" => TicketPriority::High,
+        "low" => TicketPriority::Low,
+        _ => TicketPriority::Normal,
+    };
+    state.notifier.enqueue(TicketNotification {
+        event: NotificationEvent::Deleted,
+        project_id: cur.project_id,
+        project: cur.project_name,
+        kind: cur.kind_name,
+        status: cur.status_name,
+        status_key: "deleted".to_string(),
+        old_status: None,
+        priority,
+        name: cur.name,
+        email: cur.email,
+        title: cur.title,
+        description: cur.description,
+        assignee_id: cur.assignee_id,
+        assignee_username: cur.assignee_username,
+    });
+
     Ok(StatusCode::NO_CONTENT)
 }

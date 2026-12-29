@@ -65,7 +65,19 @@ Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
 | Discord | Webhook URL | Discord-formatted ticket notification |
 | Slack | Incoming webhook URL | Slack text message |
 | Generic webhook | Endpoint URL | JSON `ticket.created` event |
-| Email | SMTP host, port, username, password, from address, recipients | SMTP text email |
+| Email | SMTP host, port, `tls_mode`, username, password, from address, recipients | SMTP text email |
+
+### SMTP Security Modes (`tls_mode`)
+
+| Mode | Default Port | Behavior |
+| --- | :---: | --- |
+| `tls` *(default)* | `465` | Implicit TLS (`relay`); verifies server certificate via `webpki-roots` |
+| `starttls` | `587` | Required `STARTTLS` upgrade (`starttls_relay`); fails closed if upgrade fails |
+| `none` | `1025` | Plaintext SMTP for **local testing only** — rejected for non-local hosts |
+
+Plaintext `tls_mode: "none"` is only allowed when `smtp_host` is `localhost`, `127.0.0.1`, `::1`, `[::1]`, or `host.docker.internal`. Self-signed certificates are rejected in both `tls` and `starttls` modes (bundled Mozilla CAs only; there is no skip-verify flag).
+
+Use a **dedicated, revocable SMTP user** and configure **DKIM + SPF** on your sending domain (merge SPF into your existing `v=spf1` TXT record — never add two) to prevent spoofing and Gmail `via` warnings.
 
 Configuration has three project modes:
 
@@ -75,9 +87,9 @@ Configuration has three project modes:
 | Override | Use provider settings stored for the project |
 | Disabled | Do not deliver notifications to this provider |
 
-Superadmins manage global defaults. Project owners manage project overrides. SMTP passwords are written to the server database, are not returned by integration list responses, and are preserved when an existing password is left blank during an update.
+Superadmins manage global defaults. Project owners manage project overrides. SMTP passwords are stored in the SQLite database (`config_json`), are redacted from API responses (`""`), and are preserved when left blank during an update. Because webhook URLs are not currently filtered by scheme or private-IP range, only grant superadmin or project-owner roles to trusted users.
 
-Test notifications can be sent for each provider inside a project's **Integrations** tab.
+Test notifications can be sent for each provider inside **Integrations** (global) or a project's **Integrations** tab.
 
 ## Issue Export
 

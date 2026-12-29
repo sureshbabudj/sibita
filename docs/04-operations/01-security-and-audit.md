@@ -96,9 +96,9 @@ Markdown and documentation are rendered as React elements, not HTML strings.
 | Limit | Policy |
 | --- | --- |
 | JSON body | 8 KiB |
-| Ingest rate | Configured by the governor, normally 1 request per 120 seconds with burst 3 per IP |
-| Auth limiter | Bounded in-memory TTL entries |
-| Invite limiter | Bounded in-memory TTL entries |
+| Ingest rate | `governor` per-IP GCRA (default 1 token / 6s, burst 10; live-editable in `/settings`) |
+| Auth limiter | `governor` per-IP GCRA (pruned every 300s via `retain_recent()`) |
+| Invite limiter | `governor` per-IP GCRA (pruned every 300s via `retain_recent()`) |
 | Public dedupe | Identical project, email, title, and description within 5 minutes |
 
 Only enable `TRUST_PROXY_HEADERS=true` when a trusted reverse proxy overwrites forwarded IP headers. Never trust client-supplied forwarding headers directly on a public listener.
@@ -125,8 +125,18 @@ Passwords, session tokens, invitation tokens, and cookie values must not be writ
 | Secret | Handling |
 | --- | --- |
 | `APP_INGEST_KEY` | Generate a long random value; rotate external clients together |
-| `DISCORD_WEBHOOK_URL` | Keep out of source control and logs |
+| `DISCORD_WEBHOOK_URL` | Legacy fallback; leave empty if using `/integrations` and keep out of logs/source control |
+| `BOOTSTRAP_ADMIN_*` | Set all three only when `users` is empty; remove all three together after first boot |
+| SMTP credentials | Use dedicated revocable accounts; `smtp_password` is stored in SQLite `config_json` (protect `/data` and backups) |
 | Session cookies | Never log `Cookie` or `Set-Cookie` headers |
 | Invitations | Raw tokens occur only in the `#token=...` fragment and redemption request |
+
+## Outbound Integration Security
+
+- **SMTP encryption:** Always use `tls` (`465`) or `starttls` (`587`) in production. Both verify server certificates strictly against bundled Mozilla root CAs (`webpki-roots`). `tls_mode: "none"` is enforced as local-only (`localhost`, `127.0.0.1`, `::1`, `host.docker.internal`).
+- **Sender authentication:** Configure **DKIM** and merge **SPF** into your single `v=spf1` DNS record for your `From` domain so mail is authenticated and avoids `via` warnings.
+- **Database & backup access:** SMTP passwords and webhook URLs live inside SQLite `config_json` (`global_integrations` / `project_integrations`). API responses redact `smtp_password`, so restrict filesystem access to `/data` and encrypt off-host backups.
+- **Webhook URL trust (SSRF):** Saved Slack, Discord, and generic webhook URLs are not currently filtered for HTTPS-only or private IP ranges. Treat superadmin and project-owner roles as trusted operators, and avoid pasting untrusted endpoints.
+- **Local sandboxes:** Keep dev capture tools (Mailpit, `webhook-tester`) bound strictly to `127.0.0.1` — never expose them publicly.
 
 See [Configuration](./01-configuration.md) and [Deployment](./02-deployment.md) before production exposure.

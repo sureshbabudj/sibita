@@ -7,6 +7,7 @@ use lettre::{
 use reqwest::Url;
 use serde_json::json;
 use sqlx::SqlitePool;
+use std::collections::HashSet;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
@@ -15,18 +16,33 @@ use tokio::sync::mpsc;
 
 const DISCORD_CONTENT_LIMIT: usize = 2000;
 const NOTIFY_QUEUE_CAPACITY: usize = 100;
+const DEFAULT_BRAND_COLOR: &str = "#3525CD";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationEvent {
+    Created,
+    Assigned,
+    StatusChanged,
+    Deleted,
+    Test,
+}
 
 #[derive(Debug, Clone)]
 pub struct TicketNotification {
+    pub event: NotificationEvent,
     pub project_id: i64,
     pub project: String,
     pub kind: String,
     pub status: String,
+    pub status_key: String,
+    pub old_status: Option<String>,
     pub priority: TicketPriority,
     pub name: String,
     pub email: String,
     pub title: String,
     pub description: String,
+    pub assignee_id: Option<i64>,
+    pub assignee_username: Option<String>,
 }
 
 #[derive(Clone)]
@@ -117,6 +133,60 @@ struct IntegrationSetting {
     config: serde_json::Value,
 }
 
+pub fn merge_email_inherit(global: &serde_json::Value, project: &serde_json::Value) -> serde_json::Value {
+    let mut merged = serde_json::Map::new();
+    if let Some(g) = global.as_object() {
+        for key in [
+            "smtp_host",
+            "smtp_port",
+            "tls_mode",
+            "smtp_username",
+            "smtp_password",
+            "from_email",
+        ] {
+            if let Some(val) = g.get(key) {
+                merged.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+    if let Some(p) = project.as_object() {
+        for key in [
+            "notify_on_assign",
+            "status_rules",
+            "brand_name",
+            "brand_color",
+            "logo_url",
+            "intro_text",
+            "footer_text",
+        ] {
+            if let Some(val) = p.get(key) {
+                merged.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+    serde_json::Value::Object(merged)
+}
+
+pub fn pick_email_project_fields(config: &serde_json::Value) -> serde_json::Value {
+    let mut kept = serde_json::Map::new();
+    if let Some(obj) = config.as_object() {
+        for key in [
+            "notify_on_assign",
+            "status_rules",
+            "brand_name",
+            "brand_color",
+            "logo_url",
+            "intro_text",
+            "footer_text",
+        ] {
+            if let Some(val) = obj.get(key) {
+                kept.insert(key.to_string(), val.clone());
+            }
+        }
+    }
+    serde_json::Value::Object(kept)
+}
+
 async fn effective_integrations(db: &SqlitePool, project_id: i64) -> Vec<IntegrationSetting> {
     let global_rows = sqlx::query_as::<_, (String, i64, String)>(
         "SELECT provider, enabled, config_json FROM global_integrations",
@@ -139,11 +209,26 @@ async fn effective_integrations(db: &SqlitePool, project_id: i64) -> Vec<Integra
         let global = global_rows.iter().find(|row| row.0 == provider);
 
         let setting = match project {
-            Some((_, mode, _, config_json)) if mode == "disabled" => None,
+            Some((_, mode, _, _)) if mode == "disabled" => None,
             Some((_, mode, enabled, config_json)) if mode == "override" => {
                 (*enabled != 0).then(|| IntegrationSetting {
                     provider: provider.to_string(),
                     config: serde_json::from_str(config_json).unwrap_or_else(|_| json!({})),
+                })
+            }
+            Some((_, mode, _, config_json)) if mode == "inherit" && provider == "email" => {
+                global.and_then(|(_, enabled, global_json)| {
+                    if *enabled == 0 {
+                        return None;
+                    }
+                    let g: serde_json::Value =
+                        serde_json::from_str(global_json).unwrap_or_else(|_| json!({}));
+                    let p: serde_json::Value =
+                        serde_json::from_str(config_json).unwrap_or_else(|_| json!({}));
+                    Some(IntegrationSetting {
+                        provider: provider.to_string(),
+                        config: merge_email_inherit(&g, &p),
+                    })
                 })
             }
             _ => global.and_then(|(_, enabled, config_json)| {
@@ -161,12 +246,13 @@ async fn effective_integrations(db: &SqlitePool, project_id: i64) -> Vec<Integra
 }
 
 pub async fn test_integration_delivery(
+    db: &SqlitePool,
     http: &reqwest::Client,
     provider: &str,
     config: &serde_json::Value,
     item: &TicketNotification,
 ) -> Result<(), String> {
-    deliver_one(http, provider, config, item).await
+    deliver_one(db, http, provider, config, item).await
 }
 
 async fn deliver_integrations(
@@ -206,7 +292,16 @@ async fn deliver_integrations(
     }
 
     for setting in providers {
-        if let Err(error) = deliver_one(http, &setting.provider, &setting.config, item).await {
+        // Keep Discord, Slack, and Generic webhook strictly on Created/Test events.
+        if setting.provider != "email"
+            && !matches!(
+                item.event,
+                NotificationEvent::Created | NotificationEvent::Test
+            )
+        {
+            continue;
+        }
+        if let Err(error) = deliver_one(db, http, &setting.provider, &setting.config, item).await {
             tracing::warn!(
                 provider = %setting.provider,
                 error = %error,
@@ -217,6 +312,7 @@ async fn deliver_integrations(
 }
 
 async fn deliver_one(
+    db: &SqlitePool,
     http: &reqwest::Client,
     provider: &str,
     config: &serde_json::Value,
@@ -288,24 +384,372 @@ async fn deliver_one(
                 return Err(format!("Webhook returned {}", response.status()));
             }
         }
-        "email" => deliver_email(config, item).await?,
+        "email" => deliver_email(db, config, item).await?,
         _ => return Err("Unknown integration provider".to_string()),
     }
     Ok(())
 }
 
+fn is_local_smtp_host(host: &str) -> bool {
+    matches!(
+        host.trim().to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "::1" | "[::1]" | "host.docker.internal"
+    )
+}
+
+fn default_smtp_port(tls_mode: &str) -> u16 {
+    match tls_mode {
+        "starttls" => 587,
+        "none" => 1025,
+        _ => 465,
+    }
+}
+
+fn escape_html(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn sanitize_hex_color(raw: Option<&str>) -> &str {
+    let Some(trimmed) = raw.map(str::trim) else {
+        return DEFAULT_BRAND_COLOR;
+    };
+    if trimmed.len() == 7
+        && trimmed.starts_with('#')
+        && trimmed[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        trimmed
+    } else {
+        DEFAULT_BRAND_COLOR
+    }
+}
+
+fn sanitize_logo_url(raw: Option<&str>) -> Option<&str> {
+    let trimmed = raw.map(str::trim).filter(|s| !s.is_empty())?;
+    let parsed = Url::parse(trimmed).ok()?;
+    if matches!(parsed.scheme(), "http" | "https") && parsed.host_str().is_some() {
+        Some(trimmed)
+    } else {
+        None
+    }
+}
+
+fn config_bool(config: &serde_json::Value, key: &str, default: bool) -> bool {
+    config
+        .get(key)
+        .and_then(|v| v.as_bool())
+        .unwrap_or(default)
+}
+
+fn push_unique(target: &mut Vec<String>, seen: &mut HashSet<String>, email: &str) {
+    let trimmed = email.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    let key = trimmed.to_ascii_lowercase();
+    if seen.insert(key) {
+        target.push(trimmed.to_string());
+    }
+}
+
+async fn resolve_member_emails(
+    db: &SqlitePool,
+    project_id: i64,
+    user_ids: &[i64],
+) -> Result<Vec<String>, String> {
+    let mut unique_ids = Vec::new();
+    let mut seen_ids = HashSet::new();
+    for &id in user_ids {
+        if seen_ids.insert(id) {
+            unique_ids.push(id);
+        }
+    }
+    if unique_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut qb = sqlx::QueryBuilder::new(
+        "SELECT u.email
+         FROM project_members pm
+         JOIN users u ON u.id = pm.user_id
+         WHERE pm.project_id = ",
+    );
+    qb.push_bind(project_id);
+    qb.push(" AND u.is_active = 1 AND u.id IN (");
+    let mut sep = qb.separated(", ");
+    for id in unique_ids {
+        sep.push_bind(id);
+    }
+    sep.push_unseparated(")");
+    let rows: Vec<(String,)> = qb
+        .build_query_as()
+        .fetch_all(db)
+        .await
+        .map_err(|e| format!("Failed to resolve recipient users: {e}"))?;
+
+    let mut emails = Vec::new();
+    let mut seen = HashSet::new();
+    for (addr,) in rows {
+        push_unique(&mut emails, &mut seen, &addr);
+    }
+    Ok(emails)
+}
+
+fn read_user_ids(value: Option<&serde_json::Value>) -> Vec<i64> {
+    value
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+        .unwrap_or_default()
+}
+
+fn collect_status_rule_ids(config: &serde_json::Value, status_key: &str) -> Vec<i64> {
+    let Some(rules) = config.get("status_rules").and_then(|v| v.as_array()) else {
+        return Vec::new();
+    };
+    let target_key = status_key.trim().to_ascii_lowercase();
+    let mut ids = Vec::new();
+    for rule in rules {
+        let rule_key = rule
+            .get("status_key")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .unwrap_or_default();
+        if !rule_key.is_empty() && rule_key == target_key {
+            ids.extend(read_user_ids(rule.get("recipient_user_ids")));
+        }
+    }
+    ids
+}
+
+async fn resolve_email_recipients(
+    db: &SqlitePool,
+    config: &serde_json::Value,
+    item: &TicketNotification,
+) -> Result<Vec<String>, String> {
+    match item.event {
+        NotificationEvent::Created | NotificationEvent::StatusChanged => {
+            // Both issue creation (initial status) and status changes route via status_rules.
+            let ids = collect_status_rule_ids(config, &item.status_key);
+            resolve_member_emails(db, item.project_id, &ids).await
+        }
+        NotificationEvent::Deleted => {
+            let ids = collect_status_rule_ids(config, "deleted");
+            resolve_member_emails(db, item.project_id, &ids).await
+        }
+        NotificationEvent::Assigned => {
+            if !config_bool(config, "notify_on_assign", true) {
+                return Ok(Vec::new());
+            }
+            let Some(uid) = item.assignee_id else {
+                return Ok(Vec::new());
+            };
+            let row: Option<(String,)> =
+                sqlx::query_as("SELECT email FROM users WHERE id = ? AND is_active = 1")
+                    .bind(uid)
+                    .fetch_optional(db)
+                    .await
+                    .map_err(|e| format!("Failed to resolve assignee email: {e}"))?;
+            Ok(row.into_iter().map(|(email,)| email).collect())
+        }
+        NotificationEvent::Test => {
+            if let Some(rules) = config.get("status_rules").and_then(|v| v.as_array()) {
+                let mut rule_ids = Vec::new();
+                for rule in rules {
+                    rule_ids.extend(read_user_ids(rule.get("recipient_user_ids")));
+                }
+                let rule_emails = resolve_member_emails(db, item.project_id, &rule_ids).await?;
+                if !rule_emails.is_empty() {
+                    return Ok(rule_emails);
+                }
+            }
+            let mut fallback = Vec::new();
+            let mut seen = HashSet::new();
+            if let Some(raw_list) = config.get("recipients").and_then(|v| v.as_array()) {
+                for value in raw_list {
+                    if let Some(addr) = value.as_str() {
+                        push_unique(&mut fallback, &mut seen, addr);
+                    }
+                }
+            }
+            Ok(fallback)
+        }
+    }
+}
+
+fn email_subject(item: &TicketNotification) -> String {
+    match item.event {
+        NotificationEvent::Created => format!("[{}] New: {}", item.project, item.title),
+        NotificationEvent::Assigned => {
+            format!("[{}] Assigned to you: {}", item.project, item.title)
+        }
+        NotificationEvent::StatusChanged => {
+            format!("[{}] Status -> {}: {}", item.project, item.status, item.title)
+        }
+        NotificationEvent::Deleted => format!("[{}] Deleted: {}", item.project, item.title),
+        NotificationEvent::Test => format!("[{}] Integration test", item.project),
+    }
+}
+
+fn render_email_bodies(config: &serde_json::Value, item: &TicketNotification) -> (String, String) {
+    let brand_name = config
+        .get("brand_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&item.project);
+    let brand_color = sanitize_hex_color(config.get("brand_color").and_then(|v| v.as_str()));
+    let logo_url = sanitize_logo_url(config.get("logo_url").and_then(|v| v.as_str()));
+    let intro_text = config
+        .get("intro_text")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or("");
+    let default_footer = format!("Sent by {brand_name}");
+    let footer_text = config
+        .get("footer_text")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_footer);
+
+    let event_label = match item.event {
+        NotificationEvent::Created => "New issue created",
+        NotificationEvent::Assigned => "Issue assigned to you",
+        NotificationEvent::StatusChanged => "Issue status changed",
+        NotificationEvent::Deleted => "Issue deleted",
+        NotificationEvent::Test => "Test notification",
+    };
+
+    let status_display = match &item.old_status {
+        Some(old) if item.event == NotificationEvent::StatusChanged => {
+            format!("{old} -> {}", item.status)
+        }
+        _ => item.status.clone(),
+    };
+    let reporter_display = match (item.name.is_empty(), item.email.is_empty()) {
+        (true, true) => "Anonymous".to_string(),
+        (false, true) => item.name.clone(),
+        (true, false) => item.email.clone(),
+        (false, false) => format!("{} ({})", item.name, item.email),
+    };
+    let assignee_display = item.assignee_username.as_deref().unwrap_or("Unassigned");
+
+    let mut plain = String::new();
+    plain.push_str(brand_name);
+    plain.push_str(" - ");
+    plain.push_str(event_label);
+    plain.push('\n');
+    if !intro_text.is_empty() {
+        plain.push('\n');
+        plain.push_str(intro_text);
+        plain.push('\n');
+    }
+    plain.push('\n');
+    plain.push_str(&format!(
+        "{}\nProject: {}\nType: {}\nStatus: {}\nPriority: {}\nReporter: {}\nAssignee: {}\n",
+        item.title,
+        item.project,
+        item.kind,
+        status_display,
+        item.priority.as_str(),
+        reporter_display,
+        assignee_display
+    ));
+    if !item.description.trim().is_empty() {
+        plain.push('\n');
+        plain.push_str(&item.description);
+        plain.push('\n');
+    }
+    plain.push_str(&format!("\n--\n{footer_text}\n"));
+
+    let logo_html = logo_url
+        .map(|url| {
+            format!(
+                r#"<img src="{}" alt="{}" style="max-height:36px;display:block;margin-bottom:10px;border:0;" />"#,
+                escape_html(url),
+                escape_html(brand_name)
+            )
+        })
+        .unwrap_or_default();
+    let intro_html = if intro_text.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<p style="margin:0 0 16px;color:#3f3f46;font-size:14px;line-height:1.5;">{}</p>"#,
+            escape_html(intro_text).replace('\n', "<br>")
+        )
+    };
+    let description_html = if item.description.trim().is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<p style="margin:14px 0 0;color:#27272a;font-size:14px;line-height:1.55;">{}</p>"#,
+            escape_html(&item.description).replace('\n', "<br>")
+        )
+    };
+
+    let html = format!(
+        r#"<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;"><tr><td style="height:4px;background:{brand_color};"></td></tr><tr><td style="padding:24px;">{logo_html}<div style="font-size:16px;font-weight:700;color:#18181b;margin-bottom:4px;">{brand}</div><div style="font-size:12px;font-weight:600;color:{brand_color};text-transform:uppercase;letter-spacing:0.04em;margin-bottom:16px;">{event_label}</div>{intro_html}<div style="border:1px solid #e4e4e7;border-radius:6px;padding:16px;background:#fafafa;"><div style="font-size:16px;font-weight:600;color:#18181b;margin-bottom:10px;">{title}</div><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="font-size:13px;color:#52525b;"><tr><td style="padding:3px 0;width:90px;color:#71717a;">Project</td><td style="padding:3px 0;color:#18181b;">{project}</td></tr><tr><td style="padding:3px 0;color:#71717a;">Type</td><td style="padding:3px 0;color:#18181b;">{kind}</td></tr><tr><td style="padding:3px 0;color:#71717a;">Status</td><td style="padding:3px 0;color:#18181b;">{status}</td></tr><tr><td style="padding:3px 0;color:#71717a;">Priority</td><td style="padding:3px 0;color:#18181b;">{priority}</td></tr><tr><td style="padding:3px 0;color:#71717a;">Reporter</td><td style="padding:3px 0;color:#18181b;">{reporter}</td></tr><tr><td style="padding:3px 0;color:#71717a;">Assignee</td><td style="padding:3px 0;color:#18181b;">{assignee}</td></tr></table>{description_html}</div></td></tr><tr><td style="padding:14px 24px;border-top:1px solid #e4e4e7;background:#fafafa;font-size:12px;color:#71717a;">{footer}</td></tr></table></body></html>"#,
+        brand_color = brand_color,
+        logo_html = logo_html,
+        brand = escape_html(brand_name),
+        event_label = escape_html(event_label),
+        intro_html = intro_html,
+        title = escape_html(&item.title),
+        project = escape_html(&item.project),
+        kind = escape_html(&item.kind),
+        status = escape_html(&status_display),
+        priority = escape_html(item.priority.as_str()),
+        reporter = escape_html(&reporter_display),
+        assignee = escape_html(assignee_display),
+        description_html = description_html,
+        footer = escape_html(footer_text),
+    );
+
+    (plain, html)
+}
+
 async fn deliver_email(
+    db: &SqlitePool,
     config: &serde_json::Value,
     item: &TicketNotification,
 ) -> Result<(), String> {
+    let recipient_strings = resolve_email_recipients(db, config, item).await?;
+    if recipient_strings.is_empty() {
+        return if item.event == NotificationEvent::Test {
+            Err("Select at least one recipient before sending a test email".to_string())
+        } else {
+            Ok(())
+        };
+    }
+
     let host = config
         .get("smtp_host")
         .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
         .ok_or_else(|| "SMTP host is missing".to_string())?;
+    let tls_mode = config
+        .get("tls_mode")
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("tls")
+        .to_ascii_lowercase();
     let port = config
         .get("smtp_port")
         .and_then(|value| value.as_u64())
-        .unwrap_or(465) as u16;
+        .unwrap_or_else(|| default_smtp_port(&tls_mode) as u64) as u16;
     let username = config
         .get("smtp_username")
         .and_then(|value| value.as_str())
@@ -318,44 +762,44 @@ async fn deliver_email(
         .get("from_email")
         .and_then(|value| value.as_str())
         .ok_or_else(|| "From email is missing".to_string())?;
-    let recipients = config
-        .get("recipients")
-        .and_then(|value| value.as_array())
-        .ok_or_else(|| "Email recipients are missing".to_string())?;
-    let recipient_strings: Vec<&str> = recipients
-        .iter()
-        .filter_map(|value| value.as_str())
-        .filter(|value| !value.trim().is_empty())
-        .collect();
-    if recipient_strings.is_empty() {
-        return Err("Email recipients are missing".to_string());
-    }
 
     let from_mailbox: Mailbox = from
         .parse()
         .map_err(|error| format!("Invalid from email: {error}"))?;
     let mut email_builder = Message::builder()
         .from(from_mailbox)
-        .subject(format!("[{}] {}", item.project, item.title));
+        .subject(email_subject(item));
     for recipient in &recipient_strings {
         let mailbox: Mailbox = recipient
             .parse()
             .map_err(|error| format!("Invalid recipient email: {error}"))?;
         email_builder = email_builder.to(mailbox);
     }
+    let (plain, html) = render_email_bodies(config, item);
     let email = email_builder
         .multipart(
-            MultiPart::alternative().singlepart(SinglePart::plain(
-                format_discord_message(item)
-                    .replace("**", "")
-                    .replace('`', ""),
-            )),
+            MultiPart::alternative()
+                .singlepart(SinglePart::plain(plain))
+                .singlepart(SinglePart::html(html)),
         )
         .map_err(|error| error.to_string())?;
 
-    let mut transport_builder = AsyncSmtpTransport::<Tokio1Executor>::relay(host)
-        .map_err(|error| error.to_string())?
-        .port(port);
+    let mut transport_builder = match tls_mode.as_str() {
+        "tls" => AsyncSmtpTransport::<Tokio1Executor>::relay(host)
+            .map_err(|error| error.to_string())?,
+        "starttls" => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)
+            .map_err(|error| error.to_string())?,
+        "none" => {
+            if !is_local_smtp_host(host) {
+                return Err(
+                    "Plaintext SMTP (tls_mode=none) is only allowed for local hosts".to_string(),
+                );
+            }
+            AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(host)
+        }
+        other => return Err(format!("Unsupported SMTP tls_mode: {other}")),
+    }
+    .port(port);
     if !username.is_empty() {
         transport_builder = transport_builder
             .credentials(Credentials::new(username.to_string(), password.to_string()));
@@ -408,18 +852,262 @@ mod tests {
     #[test]
     fn discord_message_truncates_utf8_safely() {
         let n = TicketNotification {
+            event: NotificationEvent::Created,
             project_id: 1,
             project: "FitTrack".into(),
             kind: "bug".into(),
             status: "New".into(),
+            status_key: "new".into(),
+            old_status: None,
             priority: TicketPriority::Normal,
             name: "Ada".into(),
             email: "ada@example.com".into(),
             title: "Long description".into(),
             description: "é".repeat(2500),
+            assignee_id: None,
+            assignee_username: None,
         };
         let out = format_discord_message(&n);
         assert_eq!(out.chars().count(), DISCORD_CONTENT_LIMIT);
         assert!(out.ends_with('…'));
+    }
+
+    #[test]
+    fn smtp_local_host_guard_and_default_ports() {
+        assert!(is_local_smtp_host("localhost"));
+        assert!(is_local_smtp_host("127.0.0.1"));
+        assert!(is_local_smtp_host("::1"));
+        assert!(is_local_smtp_host("HOST.DOCKER.INTERNAL"));
+        assert!(!is_local_smtp_host("mail.smtp2go.com"));
+        assert!(!is_local_smtp_host("127.0.0.1.evil.test"));
+
+        assert_eq!(default_smtp_port("tls"), 465);
+        assert_eq!(default_smtp_port("starttls"), 587);
+        assert_eq!(default_smtp_port("none"), 1025);
+    }
+
+    #[test]
+    fn email_branding_sanitizes_and_escapes_html() {
+        let item = TicketNotification {
+            event: NotificationEvent::StatusChanged,
+            project_id: 1,
+            project: "MealShift".into(),
+            kind: "bug".into(),
+            status: "Done".into(),
+            status_key: "done".into(),
+            old_status: Some("New".into()),
+            priority: TicketPriority::High,
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+            title: "<script>alert(1)</script>".into(),
+            description: "Line 1\n<b>bold</b>".into(),
+            assignee_id: Some(7),
+            assignee_username: Some("bob".into()),
+        };
+        let config = json!({
+            "brand_name": "MealShift Ops",
+            "brand_color": "red;background:url(x)",
+            "logo_url": "javascript:alert(1)",
+            "intro_text": "Heads up <team>",
+            "footer_text": "Custom footer",
+        });
+        let (plain, html) = render_email_bodies(&config, &item);
+        assert!(plain.contains("Heads up <team>"));
+        assert!(plain.contains("New -> Done"));
+        assert!(plain.contains("Custom footer"));
+        assert!(html.contains(DEFAULT_BRAND_COLOR));
+        assert!(!html.contains("javascript:"));
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(html.contains("Heads up &lt;team&gt;"));
+        assert!(html.contains("Line 1<br>&lt;b&gt;bold&lt;/b&gt;"));
+    }
+
+    #[tokio::test]
+    async fn smtp_none_rejects_remote_host() {
+        let pools = crate::db::init_pools("sqlite::memory:").await;
+        let item = TicketNotification {
+            event: NotificationEvent::Test,
+            project_id: 1,
+            project: "FitTrack".into(),
+            kind: "bug".into(),
+            status: "New".into(),
+            status_key: "new".into(),
+            old_status: None,
+            priority: TicketPriority::Normal,
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+            title: "Test".into(),
+            description: String::new(),
+            assignee_id: None,
+            assignee_username: None,
+        };
+        let config = json!({
+            "smtp_host": "mail.smtp2go.com",
+            "smtp_port": 2525,
+            "tls_mode": "none",
+            "from_email": "sibita@example.com",
+            "recipients": ["dev@example.com"],
+        });
+        let err = deliver_email(&pools.read, &config, &item)
+            .await
+            .expect_err("remote plaintext SMTP must be rejected");
+        assert!(err.contains("only allowed for local hosts"));
+    }
+
+    #[tokio::test]
+    async fn email_recipient_routing_rules() {
+        let pools = crate::db::init_pools("sqlite::memory:").await;
+        let pid: i64 = sqlx::query_scalar("INSERT INTO projects (name) VALUES ('MealShift') RETURNING id")
+            .fetch_one(&pools.write)
+            .await
+            .expect("insert project");
+        let owner_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (email, username, password_hash, is_active, is_superadmin, created_at)
+             VALUES ('owner@meal.test', 'owner', 'h', 1, 0, 1) RETURNING id",
+        )
+        .fetch_one(&pools.write)
+        .await
+        .expect("insert owner");
+        let dev_id: i64 = sqlx::query_scalar(
+            "INSERT INTO users (email, username, password_hash, is_active, is_superadmin, created_at)
+             VALUES ('dev@meal.test', 'dev', 'h', 1, 0, 1) RETURNING id",
+        )
+        .fetch_one(&pools.write)
+        .await
+        .expect("insert dev");
+        sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'owner')")
+            .bind(pid)
+            .bind(owner_id)
+            .execute(&pools.write)
+            .await
+            .expect("link owner");
+        sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'editor')")
+            .bind(pid)
+            .bind(dev_id)
+            .execute(&pools.write)
+            .await
+            .expect("link dev");
+
+        let created = TicketNotification {
+            event: NotificationEvent::Created,
+            project_id: pid,
+            project: "MealShift".into(),
+            kind: "bug".into(),
+            status: "New".into(),
+            status_key: "new".into(),
+            old_status: None,
+            priority: TicketPriority::Normal,
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+            title: "T1".into(),
+            description: String::new(),
+            assignee_id: None,
+            assignee_username: None,
+        };
+
+        // Nothing configured -> no email triggered on Created
+        let r = resolve_email_recipients(&pools.read, &json!({}), &created)
+            .await
+            .expect("resolve empty created");
+        assert!(r.is_empty());
+
+        // Explicit per-status rules drive both Created (via initial status_key) and StatusChanged
+        let cfg = json!({
+            "status_rules": [
+                { "status_key": "new", "recipient_user_ids": [dev_id] },
+                { "status_key": "done", "recipient_user_ids": [owner_id, dev_id] }
+            ]
+        });
+        let r = resolve_email_recipients(&pools.read, &cfg, &created)
+            .await
+            .expect("resolve created via new status rule");
+        assert_eq!(r, vec!["dev@meal.test"]);
+
+        // Test merge_email_inherit keeps global SMTP + project rules/branding
+        let global = json!({
+            "smtp_host": "mail.smtp2go.com",
+            "smtp_port": 465,
+            "tls_mode": "tls",
+            "from_email": "sibita@genaul.com",
+            "brand_name": "ShouldNotLeak"
+        });
+        let project = json!({
+            "smtp_host": "evil.example",
+            "brand_name": "MealShift",
+            "status_rules": [{ "status_key": "new", "recipient_user_ids": [dev_id] }]
+        });
+        let merged = merge_email_inherit(&global, &project);
+        assert_eq!(merged["smtp_host"], "mail.smtp2go.com");
+        assert_eq!(merged["brand_name"], "MealShift");
+        assert!(merged["status_rules"].is_array());
+
+        // Assigned -> only the assigned user
+        let assigned = TicketNotification {
+            event: NotificationEvent::Assigned,
+            assignee_id: Some(dev_id),
+            assignee_username: Some("dev".into()),
+            ..created.clone()
+        };
+        let r = resolve_email_recipients(&pools.read, &cfg, &assigned)
+            .await
+            .expect("resolve assigned");
+        assert_eq!(r, vec!["dev@meal.test"]);
+
+        // Status change with no matching rule -> empty
+        let status_skip = TicketNotification {
+            event: NotificationEvent::StatusChanged,
+            status: "In Progress".into(),
+            status_key: "in_progress".into(),
+            ..created.clone()
+        };
+        let r = resolve_email_recipients(&pools.read, &cfg, &status_skip)
+            .await
+            .expect("resolve skipped status");
+        assert!(r.is_empty());
+
+        // Status change matching rule -> both selected members
+        let status_hit = TicketNotification {
+            event: NotificationEvent::StatusChanged,
+            status: "Done".into(),
+            status_key: "done".into(),
+            ..created.clone()
+        };
+        let r = resolve_email_recipients(&pools.read, &cfg, &status_hit)
+            .await
+            .expect("resolve matched status");
+        assert_eq!(r.len(), 2);
+        assert!(r.contains(&"owner@meal.test".to_string()));
+        assert!(r.contains(&"dev@meal.test".to_string()));
+
+        // Test with no recipients configured returns an error
+        let test_item = TicketNotification {
+            event: NotificationEvent::Test,
+            ..created.clone()
+        };
+        let err = deliver_email(&pools.read, &json!({}), &test_item)
+            .await
+            .expect_err("test with no recipients must error");
+        assert!(err.contains("Select at least one recipient"));
+
+        // Deleted rule matches status_key="deleted"
+        let deleted_cfg = json!({
+            "status_rules": [
+                { "status_key": "deleted", "recipient_user_ids": [owner_id] }
+            ]
+        });
+        let deleted_item = TicketNotification {
+            event: NotificationEvent::Deleted,
+            status_key: "deleted".into(),
+            ..created
+        };
+        let r = resolve_email_recipients(&pools.read, &deleted_cfg, &deleted_item)
+            .await
+            .expect("resolve deleted rule");
+        assert_eq!(r, vec!["owner@meal.test"]);
+        let r = resolve_email_recipients(&pools.read, &json!({}), &deleted_item)
+            .await
+            .expect("resolve empty deleted rule");
+        assert!(r.is_empty());
     }
 }

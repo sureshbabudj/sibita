@@ -3,7 +3,7 @@ use crate::{
     db,
     error::AppError,
     models::{trim_cap, IngestPayload, TicketPriority},
-    notifier::TicketNotification,
+    notifier::{NotificationEvent, TicketNotification},
     AppState,
 };
 use axum::{
@@ -36,6 +36,11 @@ pub async fn ingest_ticket(
         db::resolve_project_and_kind(&state.read_db, payload.project_id, payload.kind_id).await?;
     let (status_id, status_name) =
         db::default_status_for_project(&state.read_db, payload.project_id).await?;
+    let status_key: String = sqlx::query_scalar("SELECT key FROM statuses WHERE id = ?")
+        .bind(status_id)
+        .fetch_optional(&state.read_db)
+        .await?
+        .unwrap_or_default();
 
     let name = trim_cap(&payload.name, 100);
     let email = trim_cap(&payload.email, 150);
@@ -96,15 +101,20 @@ pub async fn ingest_ticket(
     .await?;
 
     state.notifier.enqueue(TicketNotification {
+        event: NotificationEvent::Created,
         project_id: payload.project_id,
         project: project_name,
         kind: kind_name,
         status: status_name,
+        status_key,
+        old_status: None,
         priority,
         name,
         email,
         title,
         description,
+        assignee_id: None,
+        assignee_username: None,
     });
 
     Ok((

@@ -1,16 +1,22 @@
 import { useState } from "react";
 import {
   CableIcon,
+  CheckIcon,
   MailIcon,
   MessageSquareTextIcon,
+  PlusIcon,
   SaveIcon,
+  SearchIcon,
   SendIcon,
+  Trash2Icon,
   WebhookIcon,
+  XIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
   SelectContent,
@@ -24,6 +30,8 @@ import type {
   IntegrationMode,
   IntegrationProvider,
   IntegrationRecord,
+  ProjectMember,
+  ProjectRecord,
 } from "@/types";
 
 export const INTEGRATION_PROVIDERS: {
@@ -140,6 +148,8 @@ export function IntegrationDetailPanel({
   provider,
   record,
   projectMode,
+  project,
+  projectMembers = [],
   onSave,
   onTest,
   saving,
@@ -148,6 +158,8 @@ export function IntegrationDetailPanel({
   provider: (typeof INTEGRATION_PROVIDERS)[number];
   record: IntegrationRecord;
   projectMode: boolean;
+  project?: ProjectRecord;
+  projectMembers?: ProjectMember[];
   onSave: (patch: IntegrationSavePatch) => void;
   onTest?: (patch: IntegrationSavePatch) => void;
   saving: boolean;
@@ -157,9 +169,7 @@ export function IntegrationDetailPanel({
   const [mode, setMode] = useState<IntegrationMode>(
     record.mode === "global" ? "inherit" : record.mode,
   );
-  const [config, setConfig] = useState<Record<string, unknown>>(
-    record.config ?? {},
-  );
+  const [config, setConfig] = useState<Record<string, unknown>>(record.config ?? {});
 
   const setConfigValue = (key: string, value: unknown) =>
     setConfig((current) => ({ ...current, [key]: value }));
@@ -187,11 +197,7 @@ export function IntegrationDetailPanel({
             provider: {provider.provider}
           </span>
           <Badge variant={enabled && !disabledForProject ? "default" : "outline"}>
-            {disabledForProject
-              ? "disabled"
-              : enabled
-                ? "enabled"
-                : "off"}
+            {disabledForProject ? "disabled" : enabled ? "enabled" : "off"}
           </Badge>
         </div>
 
@@ -202,7 +208,11 @@ export function IntegrationDetailPanel({
               variant="outline"
               size="sm"
               className="gap-1.5"
-              disabled={testing || disabledForProject || inherited}
+              disabled={
+                testing ||
+                disabledForProject ||
+                (inherited && provider.provider !== "email")
+              }
               onClick={() => onTest(patch)}
             >
               <SendIcon className="size-3.5" aria-hidden />
@@ -257,9 +267,20 @@ export function IntegrationDetailPanel({
 
             {inherited && (
               <p className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-                This project inherits global {provider.label} defaults. Switch behavior
-                to <strong>Use project override</strong> to customize credentials or
-                send a test notification.
+                {provider.provider === "email" ? (
+                  <>
+                    SMTP settings are inherited from global defaults. Configure
+                    this project&apos;s notification rules and branding below,
+                    or switch to <strong>Use project override</strong> for
+                    custom SMTP credentials.
+                  </>
+                ) : (
+                  <>
+                    This project inherits global {provider.label} defaults.
+                    Switch behavior to <strong>Use project override</strong> to
+                    customize credentials or send a test notification.
+                  </>
+                )}
               </p>
             )}
 
@@ -340,6 +361,44 @@ export function IntegrationDetailPanel({
                         }
                       />
                     </div>
+                    <div className="space-y-1.5 sm:col-span-2">
+                      <Label htmlFor="smtp-tls-mode">Security</Label>
+                      <Select
+                        value={String(config.tls_mode ?? "tls")}
+                        onValueChange={(value) => {
+                          const currentPort = Number(config.smtp_port);
+                          const isDefaultPort =
+                            !currentPort ||
+                            currentPort === 465 ||
+                            currentPort === 587 ||
+                            currentPort === 1025;
+                          const nextPort =
+                            value === "starttls" ? 587 : value === "none" ? 1025 : 465;
+                          setConfig((prev) => ({
+                            ...prev,
+                            tls_mode: value,
+                            ...(isDefaultPort ? { smtp_port: nextPort } : {}),
+                          }));
+                        }}
+                      >
+                        <SelectTrigger id="smtp-tls-mode">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="tls">TLS (implicit, port 465)</SelectItem>
+                          <SelectItem value="starttls">STARTTLS (port 587)</SelectItem>
+                          <SelectItem value="none">
+                            None — local only (port 1025)
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {String(config.tls_mode ?? "tls") === "none" && (
+                        <p className="text-xs text-muted-foreground">
+                          Plaintext SMTP is restricted to local hosts (localhost,
+                          127.0.0.1, ::1, host.docker.internal).
+                        </p>
+                      )}
+                    </div>
                     <div className="space-y-1.5">
                       <Label htmlFor="smtp-username">Username</Label>
                       <Input
@@ -366,33 +425,11 @@ export function IntegrationDetailPanel({
                       <Label htmlFor="smtp-from">From email</Label>
                       <Input
                         id="smtp-from"
-                        type="email"
                         value={String(config.from_email ?? "")}
                         onChange={(event) =>
                           setConfigValue("from_email", event.target.value)
                         }
                         placeholder="Sibita <notifications@example.com>"
-                      />
-                    </div>
-                    <div className="space-y-1.5 sm:col-span-2">
-                      <Label htmlFor="smtp-recipients">Recipients</Label>
-                      <Input
-                        id="smtp-recipients"
-                        value={
-                          Array.isArray(config.recipients)
-                            ? config.recipients.join(", ")
-                            : String(config.recipients ?? "")
-                        }
-                        onChange={(event) =>
-                          setConfigValue(
-                            "recipients",
-                            event.target.value
-                              .split(",")
-                              .map((recipient) => recipient.trim())
-                              .filter(Boolean),
-                          )
-                        }
-                        placeholder="team@example.com, owner@example.com"
                       />
                     </div>
                   </div>
@@ -401,8 +438,487 @@ export function IntegrationDetailPanel({
             )}
           </div>
         </section>
+
+        {provider.provider === "email" && projectMode && !disabledForProject && (
+          <>
+            <EmailRulesSection
+              config={config}
+              project={project}
+              projectMembers={projectMembers}
+              setConfigValue={setConfigValue}
+            />
+
+            <section className="space-y-4 rounded-lg border border-border bg-card p-5 shadow-2xs">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">
+                  Email Template &amp; Branding
+                </h3>
+                <p className="text-xs text-muted-foreground">
+                  Customize the HTML and plain-text email layout. All dynamic values are
+                  escaped safely.
+                </p>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="email-brand-name">Brand name</Label>
+                  <Input
+                    id="email-brand-name"
+                    value={String(config.brand_name ?? "")}
+                    onChange={(event) => setConfigValue("brand_name", event.target.value)}
+                    placeholder={project?.name ?? "Sibita"}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="email-brand-color">Accent color</Label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      aria-label="Pick accent color"
+                      value={
+                        /^#[0-9a-fA-F]{6}$/.test(String(config.brand_color ?? ""))
+                          ? String(config.brand_color)
+                          : "#3525CD"
+                      }
+                      onChange={(event) =>
+                        setConfigValue("brand_color", event.target.value)
+                      }
+                      className="h-9 w-12 cursor-pointer rounded border border-border bg-background p-0.5"
+                    />
+                    <Input
+                      id="email-brand-color"
+                      value={String(config.brand_color ?? "")}
+                      onChange={(event) =>
+                        setConfigValue("brand_color", event.target.value)
+                      }
+                      placeholder="#3525CD"
+                      className="font-mono text-xs"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="email-logo-url">Logo URL (optional)</Label>
+                  <Input
+                    id="email-logo-url"
+                    value={String(config.logo_url ?? "")}
+                    onChange={(event) => setConfigValue("logo_url", event.target.value)}
+                    placeholder="https://example.com/logo.png"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="email-intro-text">Intro text</Label>
+                  <textarea
+                    id="email-intro-text"
+                    rows={2}
+                    value={String(config.intro_text ?? "")}
+                    onChange={(event) => setConfigValue("intro_text", event.target.value)}
+                    placeholder="A new issue was logged for your team. Please review when you have a moment."
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-2xs outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring"
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="email-footer-text">Footer text</Label>
+                  <Input
+                    id="email-footer-text"
+                    value={String(config.footer_text ?? "")}
+                    onChange={(event) =>
+                      setConfigValue("footer_text", event.target.value)
+                    }
+                    placeholder={`Sent by ${String(config.brand_name ?? "").trim() || project?.name || "Sibita"}`}
+                  />
+                </div>
+              </div>
+
+              {/* Safe JSX live preview */}
+              <div className="overflow-hidden rounded-lg border border-border bg-secondary/40 p-4">
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Email preview
+                </p>
+                <div className="mx-auto max-w-md overflow-hidden rounded-md border border-border bg-white text-zinc-900 shadow-2xs">
+                  <div
+                    className="h-1"
+                    style={{
+                      backgroundColor: /^#[0-9a-fA-F]{6}$/.test(
+                        String(config.brand_color ?? ""),
+                      )
+                        ? String(config.brand_color)
+                        : "#3525CD",
+                    }}
+                  />
+                  <div className="space-y-2.5 p-4">
+                    {/^https?:\/\//i.test(String(config.logo_url ?? "").trim()) && (
+                      <img
+                        src={String(config.logo_url).trim()}
+                        alt=""
+                        className="max-h-7 object-contain"
+                      />
+                    )}
+                    <div>
+                      <div className="text-sm font-bold">
+                        {String(config.brand_name ?? "").trim() ||
+                          project?.name ||
+                          "Sibita"}
+                      </div>
+                      <div
+                        className="text-[10px] font-semibold uppercase tracking-wide"
+                        style={{
+                          color: /^#[0-9a-fA-F]{6}$/.test(
+                            String(config.brand_color ?? ""),
+                          )
+                            ? String(config.brand_color)
+                            : "#3525CD",
+                        }}
+                      >
+                        New issue created
+                      </div>
+                    </div>
+                    {String(config.intro_text ?? "").trim() && (
+                      <p className="whitespace-pre-line text-xs text-zinc-600">
+                        {String(config.intro_text)}
+                      </p>
+                    )}
+                    <div className="rounded border border-zinc-200 bg-zinc-50 p-3 text-xs">
+                      <div className="font-semibold text-zinc-900">Crash on checkout</div>
+                      <div className="mt-1 text-zinc-500">
+                        Type: Bug · Status: New · Priority: normal
+                      </div>
+                    </div>
+                  </div>
+                  <div className="border-t border-zinc-200 bg-zinc-50 px-4 py-2 text-[11px] text-zinc-500">
+                    {String(config.footer_text ?? "").trim() ||
+                      `Sent by ${String(config.brand_name ?? "").trim() || project?.name || "Sibita"} via Sibita`}
+                  </div>
+                </div>
+              </div>
+            </section>
+          </>
+        )}
       </div>
     </div>
+  );
+}
+
+type StatusEmailRule = {
+  status_key: string;
+  recipient_user_ids: number[];
+};
+
+function readNumberList(raw: unknown): number[] {
+  return Array.isArray(raw)
+    ? raw.map(Number).filter((id) => Number.isFinite(id) && id > 0)
+    : [];
+}
+
+function readStatusRules(raw: unknown): StatusEmailRule[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(
+      (item): item is Record<string, unknown> =>
+        typeof item === "object" && item !== null,
+    )
+    .map((item) => ({
+      status_key: String(item.status_key ?? "").toLowerCase(),
+      recipient_user_ids: readNumberList(item.recipient_user_ids),
+    }));
+}
+
+function MemberMultiCombobox({
+  members,
+  selectedIds,
+  onChange,
+  placeholder = "Search members by name or email…",
+}: {
+  members: ProjectMember[];
+  selectedIds: number[];
+  onChange: (nextIds: number[]) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const activeMembers = members.filter((m) => m.is_active);
+  const selectedMembers = activeMembers.filter((m) => selectedIds.includes(m.user_id));
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? activeMembers.filter(
+        (m) => m.username.toLowerCase().includes(q) || m.email.toLowerCase().includes(q),
+      )
+    : activeMembers;
+
+  const toggle = (userId: number) => {
+    onChange(
+      selectedIds.includes(userId)
+        ? selectedIds.filter((id) => id !== userId)
+        : [...selectedIds, userId],
+    );
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 text-left text-xs shadow-2xs transition-colors hover:border-ring/60"
+          >
+            {selectedMembers.length === 0 ? (
+              <span className="text-muted-foreground">{placeholder}</span>
+            ) : (
+              selectedMembers.map((member) => (
+                <span
+                  key={member.user_id}
+                  className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-medium text-primary"
+                >
+                  {member.username}
+                  <span
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Remove ${member.username}`}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      toggle(member.user_id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        toggle(member.user_id);
+                      }
+                    }}
+                    className="rounded-full p-0.5 hover:bg-primary/15"
+                  >
+                    <XIcon className="size-2.5" aria-hidden />
+                  </span>
+                </span>
+              ))
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="start" className="w-80 p-2">
+          <div className="relative mb-2">
+            <SearchIcon
+              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search name or email…"
+              className="h-8 pl-8 text-xs"
+              autoFocus
+            />
+          </div>
+          <div className="max-h-56 overflow-y-auto">
+            {filtered.length === 0 ? (
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+                No matching project members.
+              </p>
+            ) : (
+              filtered.map((member) => {
+                const checked = selectedIds.includes(member.user_id);
+                return (
+                  <button
+                    key={member.user_id}
+                    type="button"
+                    onClick={() => toggle(member.user_id)}
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-secondary",
+                      checked && "bg-primary-soft/50",
+                    )}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded border",
+                        checked
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-input",
+                      )}
+                    >
+                      {checked && <CheckIcon className="size-3" aria-hidden />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium text-foreground">
+                        {member.username}{" "}
+                        <span className="font-mono text-[10px] font-normal text-muted-foreground">
+                          ({member.role})
+                        </span>
+                      </span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        {member.email}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+function EmailRulesSection({
+  config,
+  project,
+  projectMembers,
+  setConfigValue,
+}: {
+  config: Record<string, unknown>;
+  project?: ProjectRecord;
+  projectMembers: ProjectMember[];
+  setConfigValue: (key: string, value: unknown) => void;
+}) {
+  const statusRules = readStatusRules(config.status_rules);
+  const assignEnabled =
+    typeof config.notify_on_assign === "boolean" ? config.notify_on_assign : true;
+  const statuses = project?.statuses ?? [];
+  const hasDeletedStatus = statuses.some(
+    (st) => st.key.toLowerCase() === "deleted",
+  );
+  const statusOptions = [
+    ...statuses.map((st) => ({
+      value: st.key.toLowerCase(),
+      label: st.name,
+    })),
+    ...(hasDeletedStatus
+      ? []
+      : [{ value: "deleted", label: "Deleted (on delete)" }]),
+  ];
+
+  const updateRule = (index: number, patch: Partial<StatusEmailRule>) => {
+    setConfigValue(
+      "status_rules",
+      statusRules.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)),
+    );
+  };
+
+  const addRule = () => {
+    const used = new Set(statusRules.map((r) => r.status_key));
+    const nextStatus =
+      statusOptions.find((s) => !used.has(s.value)) ?? statusOptions[0];
+    setConfigValue("status_rules", [
+      ...statusRules,
+      {
+        status_key: nextStatus ? nextStatus.value : "deleted",
+        recipient_user_ids: [],
+      },
+    ]);
+  };
+
+  const removeRule = (index: number) => {
+    setConfigValue(
+      "status_rules",
+      statusRules.filter((_, i) => i !== index),
+    );
+  };
+
+  return (
+    <section className="space-y-5 rounded-lg border border-border bg-card p-5 shadow-2xs">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">
+          Email Rules &amp; Recipients
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          Choose which project members receive each email. No email is sent unless
+          recipients are selected.
+        </p>
+      </div>
+
+      {/* Assigned notification */}
+      <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border bg-background/50 px-3 py-2.5">
+        <input
+          type="checkbox"
+          checked={assignEnabled}
+          onChange={(event) => setConfigValue("notify_on_assign", event.target.checked)}
+          className="mt-0.5 size-4 accent-primary"
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-foreground">
+            When an issue is assigned
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            Sent directly to the assigned user.
+          </span>
+        </span>
+      </label>
+
+      {/* Status rules (covers both newly created issues and status changes) */}
+      <div className="space-y-2.5 border-t border-border pt-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <Label className="text-xs font-semibold text-foreground">
+              Status notification rules
+            </Label>
+            <p className="text-xs text-muted-foreground">
+              Applies when an issue is created in, moved to, or deleted with a
+              matching status.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 gap-1 text-xs"
+            onClick={addRule}
+          >
+            <PlusIcon className="size-3.5" aria-hidden />
+            Add status rule
+          </Button>
+        </div>
+
+        {statusRules.length === 0 ? (
+          <p className="rounded-md border border-dashed border-border bg-secondary/40 px-3 py-3 text-center text-xs text-muted-foreground">
+            No status rules configured — create and status emails are off.
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {statusRules.map((rule, index) => (
+              <div
+                key={index}
+                className="grid gap-2 rounded-md border border-border bg-background/50 p-3 sm:grid-cols-[170px_minmax(0,1fr)_auto] sm:items-start"
+              >
+                <Select
+                  value={rule.status_key}
+                  onValueChange={(value) => updateRule(index, { status_key: value })}
+                >
+                  <SelectTrigger
+                    aria-label={`Status rule ${index + 1}`}
+                    className="h-9 bg-background text-xs"
+                  >
+                    <SelectValue placeholder="Select status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusOptions.map((opt) => (
+                      <SelectItem key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <MemberMultiCombobox
+                  members={projectMembers}
+                  selectedIds={rule.recipient_user_ids}
+                  onChange={(ids) => updateRule(index, { recipient_user_ids: ids })}
+                  placeholder="Select recipients for this status…"
+                />
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove status rule ${index + 1}`}
+                  onClick={() => removeRule(index)}
+                  className="size-9 text-muted-foreground hover:bg-alert-soft hover:text-destructive"
+                >
+                  <Trash2Icon className="size-3.5" aria-hidden />
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </section>
   );
 }
 

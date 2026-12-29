@@ -7,6 +7,7 @@ import {
   Settings2Icon,
   TagIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -19,6 +20,7 @@ import {
   type IntegrationSavePatch,
 } from "@/components/IntegrationConfigPanel";
 import { ProjectFolderIcon } from "@/components/ProjectFolderIcon";
+import { AssignedUsersSection } from "@/components/ProjectMemberSheets";
 import {
   ProjectStatusesPicker,
   validateStatusWeights,
@@ -50,10 +52,17 @@ import type {
   Ticket,
 } from "@/types";
 
-type ProjectTab = "general" | "kinds" | "statuses" | "integrations";
+type ProjectTab = "general" | "users" | "kinds" | "statuses" | "integrations";
 
 function parseTab(raw: string | null): ProjectTab {
-  if (raw === "kinds" || raw === "statuses" || raw === "integrations") return raw;
+  if (
+    raw === "users" ||
+    raw === "kinds" ||
+    raw === "statuses" ||
+    raw === "integrations"
+  ) {
+    return raw;
+  }
   return "general";
 }
 
@@ -233,6 +242,7 @@ export function ProjectDetailPage({
           {(
             [
               ["general", "General", Settings2Icon],
+              ["users", "Users", UsersIcon],
               ["kinds", "Global kinds", TagIcon],
               ["statuses", "Swimlanes", CircleDotIcon],
               ["integrations", "Integrations", CableIcon],
@@ -269,6 +279,18 @@ export function ProjectDetailPage({
           run={run}
           onDeleted={() => navigate("/projects")}
         />
+      )}
+
+      {tab === "users" && (
+        <div className="max-w-3xl">
+          {canManageIntegrations ? (
+            <AssignedUsersSection user={user} project={project} />
+          ) : (
+            <div className="rounded-lg border border-dashed border-border bg-card p-10 text-center text-sm text-muted-foreground">
+              Project owner access is required to view and manage assigned users.
+            </div>
+          )}
+        </div>
       )}
 
       {tab === "kinds" && (
@@ -516,6 +538,12 @@ function ProjectIntegrationsTab({
     enabled: canManage,
   });
 
+  const membersQuery = useQuery({
+    queryKey: ["members", project.id],
+    queryFn: () => api.listProjectMembers(project.id),
+    enabled: canManage,
+  });
+
   const saveMutation = useMutation({
     mutationFn: (patch: IntegrationSavePatch) =>
       api.updateProjectIntegration(project.id, selectedProvider, patch),
@@ -577,6 +605,8 @@ function ProjectIntegrationsTab({
             provider={providerMeta}
             record={selected}
             projectMode
+            project={project}
+            projectMembers={membersQuery.data ?? []}
             onSave={saveMutation.mutate}
             onTest={testMutation.mutate}
             saving={saveMutation.isPending}

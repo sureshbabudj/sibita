@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  CheckIcon,
-  CopyIcon,
   FolderPlusIcon,
   HistoryIcon,
   MailIcon,
@@ -16,6 +14,10 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AddMemberSheetForm,
+  InviteSheetForm,
+} from "@/components/ProjectMemberSheets";
 import {
   AlertDialog,
   AlertDialogActionDanger,
@@ -39,10 +41,8 @@ import {
 } from "@/components/ui/select";
 import {
   Sheet,
-  SheetClose,
   SheetContent,
   SheetDescription,
-  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
@@ -968,254 +968,6 @@ export function TeamPage({
         </SheetContent>
       </Sheet>
     </div>
-  );
-}
-
-function AddMemberSheetForm({
-  project,
-  isSuperadmin,
-  allUsers,
-  existingMemberIds,
-  onAdded,
-}: {
-  project: ProjectRecord;
-  isSuperadmin: boolean;
-  allUsers: UserView[];
-  existingMemberIds: Set<number>;
-  onAdded: () => void;
-}) {
-  const candidates = allUsers.filter(
-    (u) => u.is_active && !existingMemberIds.has(u.id),
-  );
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<ProjectRole>("editor");
-  const [submitting, setSubmitting] = useState(false);
-
-  const selectedEmail =
-    isSuperadmin && candidates.length > 0
-      ? email || candidates[0].email
-      : email;
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!selectedEmail.trim()) return;
-    setSubmitting(true);
-    try {
-      await api.addProjectMember(project.id, {
-        email: selectedEmail.trim(),
-        role,
-      });
-      toast.success(`Added user to ${project.name} as ${ROLE_META[role].label}.`);
-      onAdded();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to add member.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <form onSubmit={submit} className="flex h-full flex-col">
-      <SheetHeader>
-        <SheetTitle>Add existing user</SheetTitle>
-        <SheetDescription>
-          Assign an existing active account directly to{" "}
-          <span className="font-medium text-foreground">{project.name}</span>.
-        </SheetDescription>
-      </SheetHeader>
-
-      <div className="space-y-4">
-        {isSuperadmin && candidates.length > 0 ? (
-          <div className="space-y-1.5">
-            <Label>User</Label>
-            <Select value={selectedEmail} onValueChange={setEmail}>
-              <SelectTrigger aria-label="Existing user">
-                <SelectValue placeholder="Select user" />
-              </SelectTrigger>
-              <SelectContent>
-                {candidates.map((u) => (
-                  <SelectItem key={u.id} value={u.email}>
-                    {u.username} ({u.email})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        ) : (
-          <div className="space-y-1.5">
-            <Label htmlFor="add-member-email">User email (ASCII)</Label>
-            <Input
-              id="add-member-email"
-              type="email"
-              placeholder="teammate@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoFocus
-              required
-            />
-            {isSuperadmin && candidates.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                Every active user is already in this project — use an invite link to add
-                someone new.
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="space-y-1.5">
-          <Label>Role</Label>
-          <Select value={role} onValueChange={(v) => setRole(v as ProjectRole)}>
-            <SelectTrigger aria-label="Member role">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(["owner", "editor", "viewer"] as ProjectRole[]).map((r) => (
-                <SelectItem key={r} value={r}>
-                  {ROLE_META[r].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{ROLE_META[role].hint}</p>
-        </div>
-      </div>
-
-      <SheetFooter>
-        <SheetClose asChild>
-          <Button type="button" variant="outline">
-            Cancel
-          </Button>
-        </SheetClose>
-        <Button type="submit" disabled={!selectedEmail.trim() || submitting}>
-          {submitting ? "Adding…" : "Add to project"}
-        </Button>
-      </SheetFooter>
-    </form>
-  );
-}
-
-function InviteSheetForm({
-  project,
-  onCreated,
-}: {
-  project: ProjectRecord;
-  onCreated: () => void;
-}) {
-  const [email, setEmail] = useState("");
-  const [role, setRole] = useState<ProjectRole>("editor");
-  const [submitting, setSubmitting] = useState(false);
-  const [createdLink, setCreatedLink] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim()) return;
-    setSubmitting(true);
-    try {
-      const res = await api.createInvitation(project.id, {
-        email: email.trim(),
-        role,
-      });
-      const link = `${window.location.origin}/invite#${res.invite_token}`;
-      setCreatedLink(link);
-      setCopied(false);
-      setEmail("");
-      toast.success("Invitation created.");
-      onCreated();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Failed to create invite.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const copyLink = async () => {
-    if (!createdLink) return;
-    await navigator.clipboard.writeText(createdLink);
-    setCopied(true);
-    toast.success("Invite link copied.");
-  };
-
-  return (
-    <form onSubmit={submit} className="flex h-full flex-col">
-      <SheetHeader>
-        <SheetTitle>Invite member</SheetTitle>
-        <SheetDescription>
-          Generate a single-use, 7-day link for{" "}
-          <span className="font-medium text-foreground">{project.name}</span>.
-        </SheetDescription>
-      </SheetHeader>
-
-      <div className="space-y-4">
-        <div className="space-y-1.5">
-          <Label htmlFor="sheet-invite-email">Email (ASCII)</Label>
-          <Input
-            id="sheet-invite-email"
-            type="email"
-            placeholder="teammate@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoFocus
-            required
-          />
-        </div>
-
-        <div className="space-y-1.5">
-          <Label>Role</Label>
-          <Select value={role} onValueChange={(v) => setRole(v as ProjectRole)}>
-            <SelectTrigger aria-label="Invite role">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(["owner", "editor", "viewer"] as ProjectRole[]).map((r) => (
-                <SelectItem key={r} value={r}>
-                  {ROLE_META[r].label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className="text-xs text-muted-foreground">{ROLE_META[role].hint}</p>
-        </div>
-
-        {createdLink && (
-          <div className="space-y-2 rounded-lg border border-border bg-secondary/50 p-3">
-            <p className="text-xs font-medium text-foreground">
-              Copy this link now — it is only shown once.
-            </p>
-            <div className="flex items-center gap-2">
-              <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-card px-2 py-1.5 font-mono text-[11px] text-foreground">
-                {createdLink}
-              </code>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={copyLink}
-                className="shrink-0 gap-1"
-              >
-                {copied ? (
-                  <CheckIcon className="size-3.5 text-done-500" aria-hidden />
-                ) : (
-                  <CopyIcon className="size-3.5" aria-hidden />
-                )}
-                {copied ? "Copied" : "Copy"}
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <SheetFooter>
-        <SheetClose asChild>
-          <Button type="button" variant="outline">
-            {createdLink ? "Done" : "Cancel"}
-          </Button>
-        </SheetClose>
-        <Button type="submit" disabled={!email.trim() || submitting}>
-          {submitting ? "Creating…" : "Create invite"}
-        </Button>
-      </SheetFooter>
-    </form>
   );
 }
 

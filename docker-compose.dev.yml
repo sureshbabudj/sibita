@@ -1,0 +1,15 @@
+# Local dev notification sandbox: Mailpit (SMTP) + Webhook Tester (HTTP webhooks)
+# Start: docker compose -f docker-compose.dev.yml up -d
+# Stop:  docker compose -f docker-compose.dev.yml down
+
+services:
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025" # SMTP
+      - "127.0.0.1:8025:8025" # Web UI (http://localhost:8025)
+
+  webhook-tester:
+    image: ghcr.io/tarampampam/webhook-tester:2
+    ports:
+      - "127.0.0.1:5175:8080" # Web UI + webhook URLs (http://localhost:5175)
