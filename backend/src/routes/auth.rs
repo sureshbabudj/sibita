@@ -2,8 +2,8 @@ use crate::{
     audit::{self, AuditEntry, AuditOutcome},
     auth::{
         self, build_session_cookie, canonical_email, check_origin, clean_username,
-        clear_session_cookie, client_ip, generate_token, hash_password, hash_token, request_id,
-        require_auth, unix_now, validate_password, verify_password,
+        clear_session_cookie, client_ip, derive_public_origin, generate_token, hash_password,
+        hash_token, request_id, require_auth, unix_now, validate_password, verify_password,
     },
     db,
     error::AppError,
@@ -29,6 +29,20 @@ pub struct ChangePasswordPayload {
     pub current_password: String,
     pub new_password: String,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct ForgotPasswordPayload {
+    pub email: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ResetPasswordPayload {
+    pub token: String,
+    pub new_password: String,
+}
+
+const PASSWORD_RESET_TTL_MINUTES: u64 = 60;
+const PASSWORD_RESET_TTL_SECS: i64 = (PASSWORD_RESET_TTL_MINUTES * 60) as i64;
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateMePayload {
@@ -537,6 +551,216 @@ pub async fn change_password(
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
         header::HeaderValue::from_static("no-store"),
+    );
+    Ok(resp)
+}
+
+pub async fn forgot_password(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ForgotPasswordPayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+
+    let req_id = request_id(&headers);
+    let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
+    let email = canonical_email(&body.email).unwrap_or_default();
+
+    state.settings.auth_limiter.check(&format!("ip:{ip}"))?;
+    if !email.is_empty() {
+        state
+            .settings
+            .auth_limiter
+            .check(&format!("email:{email}"))?;
+    }
+
+    // Check global SMTP before any per-user lookup so availability doesn't leak account existence.
+    if crate::notifier::resolve_global_smtp(&state.read_db)
+        .await
+        .is_none()
+    {
+        return Ok(no_store_json(
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(serde_json::json!({
+                "error": "Password reset email is not configured. Ask an administrator to configure global SMTP."
+            }))
+            .into_response(),
+        ));
+    }
+
+    if !email.is_empty() {
+        let row: Option<(i64, String, String, i64)> =
+            sqlx::query_as("SELECT id, email, username, is_active FROM users WHERE email = ?")
+                .bind(&email)
+                .fetch_optional(&state.read_db)
+                .await?;
+
+        if let Some((user_id, user_email, username, is_active)) = row {
+            if is_active == 1 {
+                let raw_token = generate_token()?;
+                let token_hash = hash_token(&raw_token);
+                let now = unix_now();
+                let expires_at = now + PASSWORD_RESET_TTL_SECS;
+
+                let mut tx = db::begin_immediate(&state.write_db).await?;
+                sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
+                    .bind(user_id)
+                    .execute(&mut *tx)
+                    .await?;
+                sqlx::query(
+                    "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_at)
+                     VALUES (?, ?, ?, ?)",
+                )
+                .bind(user_id)
+                .bind(&token_hash)
+                .bind(expires_at)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+                audit::record(
+                    &mut *tx,
+                    AuditEntry {
+                        actor_user_id: Some(user_id),
+                        target_user_id: Some(user_id),
+                        project_id: None,
+                        action: "user.password_reset_request",
+                        outcome: AuditOutcome::Allowed,
+                        request_id: Some(&req_id),
+                        detail: None,
+                    },
+                )
+                .await?;
+                tx.commit().await?;
+
+                let origin = derive_public_origin(&headers, &state.allowed_origins);
+                let reset_url = format!("{origin}/reset-password#{raw_token}");
+                let read_db = state.read_db.clone();
+                // Send off-request so SMTP latency cannot distinguish existing accounts.
+                tokio::spawn(async move {
+                    if let Err(err) = crate::notifier::send_password_reset_email(
+                        &read_db,
+                        &user_email,
+                        &username,
+                        &reset_url,
+                        PASSWORD_RESET_TTL_MINUTES,
+                    )
+                    .await
+                    {
+                        tracing::warn!(error = %err, user_id, "failed to send password reset email");
+                    }
+                });
+            }
+        }
+    }
+
+    let mut resp = no_store_json(
+        StatusCode::ACCEPTED,
+        Json(serde_json::json!({
+            "message": "If an active account matches that email, a password reset link has been sent."
+        }))
+        .into_response(),
+    );
+    resp.headers_mut().insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
+    );
+    Ok(resp)
+}
+
+pub async fn reset_password(
+    State(state): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(body): Json<ResetPasswordPayload>,
+) -> Result<Response, AppError> {
+    check_origin(&headers, &state.allowed_origins)?;
+
+    let req_id = request_id(&headers);
+    let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
+    state.settings.auth_limiter.check(&format!("ip:{ip}"))?;
+
+    let token = body.token.trim();
+    if token.is_empty() || token.len() > 256 {
+        return Err(AppError::bad_request(
+            "invalid or expired password reset link",
+        ));
+    }
+    validate_password(&body.new_password)?;
+
+    // Hash BEFORE opening BEGIN IMMEDIATE so the write lock is never held during Argon2id.
+    let new_hash = hash_password(Arc::clone(&state.password_hash_limit), body.new_password).await?;
+    let token_hash = hash_token(token);
+    let now = unix_now();
+
+    let mut tx = db::begin_immediate(&state.write_db).await?;
+    let row: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT prt.id, prt.user_id
+         FROM password_reset_tokens prt
+         JOIN users u ON u.id = prt.user_id
+         WHERE prt.token_hash = ?
+           AND prt.used_at IS NULL
+           AND prt.expires_at > ?
+           AND u.is_active = 1",
+    )
+    .bind(&token_hash)
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some((token_id, user_id)) = row else {
+        drop(tx);
+        return Err(AppError::bad_request(
+            "invalid or expired password reset link",
+        ));
+    };
+
+    sqlx::query("UPDATE users SET password_hash = ? WHERE id = ?")
+        .bind(&new_hash)
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("UPDATE password_reset_tokens SET used_at = ? WHERE id = ?")
+        .bind(now)
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ? AND id <> ?")
+        .bind(user_id)
+        .bind(token_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM sessions WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    audit::record(
+        &mut *tx,
+        AuditEntry {
+            actor_user_id: Some(user_id),
+            target_user_id: Some(user_id),
+            project_id: None,
+            action: "user.password_reset",
+            outcome: AuditOutcome::Allowed,
+            request_id: Some(&req_id),
+            detail: None,
+        },
+    )
+    .await?;
+    tx.commit().await?;
+
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    resp.headers_mut().insert(
+        header::SET_COOKIE,
+        clear_session_cookie(state.cookie_secure),
+    );
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-store"),
+    );
+    resp.headers_mut().insert(
+        header::REFERRER_POLICY,
+        header::HeaderValue::from_static("no-referrer"),
     );
     Ok(resp)
 }

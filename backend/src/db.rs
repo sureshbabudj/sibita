@@ -116,6 +116,10 @@ pub async fn prune_expired_auth(
         .bind(now)
         .execute(pool)
         .await?;
+    sqlx::query("DELETE FROM password_reset_tokens WHERE used_at IS NOT NULL OR expires_at <= ?")
+        .bind(now)
+        .execute(pool)
+        .await?;
     if let Some(days) = audit_retention_days {
         let cutoff = now - i64::from(days) * 24 * 60 * 60;
         sqlx::query("DELETE FROM audit_events WHERE ts < ?")

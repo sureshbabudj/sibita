@@ -109,6 +109,22 @@ export const api = {
     });
   },
 
+  forgotPassword(email: string): Promise<{ message: string }> {
+    return request<{ message: string }>("/api/auth/forgot-password", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  resetPassword(token: string, newPassword: string): Promise<void> {
+    return request<void>("/api/auth/reset-password", {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify({ token, new_password: newPassword }),
+    });
+  },
+
   // --- Users & Audit (superadmin) ---
   listUsers(): Promise<UserView[]> {
     return request<UserView[]>("/api/users");

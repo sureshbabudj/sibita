@@ -919,20 +919,13 @@ fn render_email_bodies(config: &serde_json::Value, item: &TicketNotification) ->
     (plain, html)
 }
 
-async fn deliver_email(
-    db: &SqlitePool,
+async fn send_smtp_email(
     config: &serde_json::Value,
-    item: &TicketNotification,
+    recipient_strings: &[String],
+    subject: &str,
+    plain: String,
+    html: String,
 ) -> Result<(), String> {
-    let recipient_strings = resolve_email_recipients(db, config, item).await?;
-    if recipient_strings.is_empty() {
-        return if item.event == NotificationEvent::Test {
-            Err("Select at least one recipient before sending a test email".to_string())
-        } else {
-            Ok(())
-        };
-    }
-
     let host = config
         .get("smtp_host")
         .and_then(|value| value.as_str())
@@ -966,16 +959,13 @@ async fn deliver_email(
     let from_mailbox: Mailbox = from
         .parse()
         .map_err(|error| format!("Invalid from email: {error}"))?;
-    let mut email_builder = Message::builder()
-        .from(from_mailbox)
-        .subject(email_subject(item));
-    for recipient in &recipient_strings {
+    let mut email_builder = Message::builder().from(from_mailbox).subject(subject);
+    for recipient in recipient_strings {
         let mailbox: Mailbox = recipient
             .parse()
             .map_err(|error| format!("Invalid recipient email: {error}"))?;
         email_builder = email_builder.to(mailbox);
     }
-    let (plain, html) = render_email_bodies(config, item);
     let email = email_builder
         .multipart(
             MultiPart::alternative()
@@ -1010,6 +1000,200 @@ async fn deliver_email(
         .await
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Resolves global SMTP configuration if configured, ignoring any project `enabled` flag.
+pub async fn resolve_global_smtp(db: &SqlitePool) -> Option<serde_json::Value> {
+    let global_row: Option<(String,)> =
+        sqlx::query_as("SELECT config_json FROM global_integrations WHERE provider = 'email'")
+            .fetch_optional(db)
+            .await
+            .ok()
+            .flatten();
+
+    let global_cfg: serde_json::Value = global_row
+        .and_then(|(raw,)| serde_json::from_str(&raw).ok())
+        .unwrap_or_else(|| json!({}));
+    if provider_configured("email", &global_cfg) {
+        Some(global_cfg)
+    } else {
+        None
+    }
+}
+
+/// Resolves effective SMTP settings for transactional emails (e.g. invitations),
+/// intentionally ignoring the project's `enabled` toggle for ticket notifications.
+pub async fn resolve_smtp_for_project(
+    db: &SqlitePool,
+    project_id: i64,
+) -> Option<serde_json::Value> {
+    let project_row: Option<(String, String)> = sqlx::query_as(
+        "SELECT mode, config_json FROM project_integrations
+         WHERE project_id = ? AND provider = 'email'",
+    )
+    .bind(project_id)
+    .fetch_optional(db)
+    .await
+    .ok()
+    .flatten();
+
+    let project_cfg: serde_json::Value = project_row
+        .as_ref()
+        .and_then(|(_, raw)| serde_json::from_str(raw).ok())
+        .unwrap_or_else(|| json!({}));
+
+    if let Some((mode, _)) = &project_row {
+        if mode == "override" && provider_configured("email", &project_cfg) {
+            return Some(project_cfg);
+        }
+    }
+
+    resolve_global_smtp(db)
+        .await
+        .map(|global_cfg| merge_provider_inherit("email", &global_cfg, &project_cfg))
+}
+
+/// Sends a single-use password reset email using global SMTP.
+/// Returns `Ok(true)` if sent, `Ok(false)` if global SMTP is not configured.
+pub async fn send_password_reset_email(
+    db: &SqlitePool,
+    to_email: &str,
+    username: &str,
+    reset_url: &str,
+    expires_minutes: u64,
+) -> Result<bool, String> {
+    let Some(config) = resolve_global_smtp(db).await else {
+        return Ok(false);
+    };
+
+    let brand_name = config
+        .get("brand_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Sibita");
+    let brand_color = sanitize_hex_color(config.get("brand_color").and_then(|v| v.as_str()));
+    let logo_url = sanitize_logo_url(config.get("logo_url").and_then(|v| v.as_str()));
+    let default_footer = format!("Sent by {brand_name}");
+    let footer_text = config
+        .get("footer_text")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_footer);
+
+    let subject = format!("Reset your {brand_name} password");
+    let plain = format!(
+        "Hi {username},\n\n\
+         We received a request to reset your password.\n\n\
+         Choose a new password (this single-use link expires in {expires_minutes} minutes):\n{reset_url}\n\n\
+         If you didn't request a password reset, you can safely ignore this email.\n\n\
+         --\n{footer_text}\n"
+    );
+    let logo_html = logo_url
+        .map(|url| {
+            format!(
+                r#"<img src="{}" alt="{}" style="max-height:36px;display:block;margin-bottom:10px;border:0;" />"#,
+                escape_html(url),
+                escape_html(brand_name)
+            )
+        })
+        .unwrap_or_default();
+    let html = format!(
+        r#"<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;"><tr><td style="height:4px;background:{brand_color};"></td></tr><tr><td style="padding:24px;">{logo_html}<div style="font-size:16px;font-weight:700;color:#18181b;margin-bottom:4px;">{brand}</div><div style="font-size:12px;font-weight:600;color:{brand_color};text-transform:uppercase;letter-spacing:0.04em;margin-bottom:16px;">Password reset</div><p style="margin:0 0 12px;color:#3f3f46;font-size:14px;line-height:1.5;">Hi <strong>{user}</strong>,</p><p style="margin:0 0 16px;color:#3f3f46;font-size:14px;line-height:1.5;">We received a request to reset your password.</p><p style="margin:0 0 20px;"><a href="{reset_href}" style="display:inline-block;background:{brand_color};color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:6px;">Reset password</a></p><p style="margin:0;color:#71717a;font-size:12px;line-height:1.5;">This single-use link expires in {expires_minutes} minutes. If you didn't request this, you can safely ignore this email. If the button doesn't work, paste this URL into your browser:<br><span style="color:#3f3f46;word-break:break-all;">{reset_text}</span></p></td></tr><tr><td style="padding:14px 24px;border-top:1px solid #e4e4e7;background:#fafafa;font-size:12px;color:#71717a;">{footer}</td></tr></table></body></html>"#,
+        brand_color = brand_color,
+        logo_html = logo_html,
+        brand = escape_html(brand_name),
+        user = escape_html(username),
+        reset_href = escape_html(reset_url),
+        reset_text = escape_html(reset_url),
+        expires_minutes = expires_minutes,
+        footer = escape_html(footer_text),
+    );
+
+    send_smtp_email(&config, &[to_email.to_string()], &subject, plain, html).await?;
+    Ok(true)
+}
+
+/// Sends a branded invitation email when project or global SMTP is configured.
+/// Returns `Ok(true)` if sent, `Ok(false)` if no SMTP is configured.
+pub async fn send_invitation_email(
+    db: &SqlitePool,
+    project_id: i64,
+    project_name: &str,
+    to_email: &str,
+    role: &str,
+    invite_url: &str,
+    expires_days: u64,
+) -> Result<bool, String> {
+    let Some(config) = resolve_smtp_for_project(db, project_id).await else {
+        return Ok(false);
+    };
+
+    let brand_name = config
+        .get("brand_name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(project_name);
+    let brand_color = sanitize_hex_color(config.get("brand_color").and_then(|v| v.as_str()));
+    let logo_url = sanitize_logo_url(config.get("logo_url").and_then(|v| v.as_str()));
+    let default_footer = format!("Sent by {brand_name}");
+    let footer_text = config
+        .get("footer_text")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&default_footer);
+
+    let subject = format!("You're invited to join {project_name} on {brand_name}");
+    let plain = format!(
+        "You have been invited to join {project_name} as {role}.\n\n\
+         Accept your invitation (expires in {expires_days} days):\n{invite_url}\n\n\
+         If you weren't expecting this invitation, you can ignore this email.\n\n\
+         --\n{footer_text}\n"
+    );
+    let logo_html = logo_url
+        .map(|url| {
+            format!(
+                r#"<img src="{}" alt="{}" style="max-height:36px;display:block;margin-bottom:10px;border:0;" />"#,
+                escape_html(url),
+                escape_html(brand_name)
+            )
+        })
+        .unwrap_or_default();
+    let html = format!(
+        r#"<!doctype html><html><body style="margin:0;padding:24px;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:580px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:8px;overflow:hidden;"><tr><td style="height:4px;background:{brand_color};"></td></tr><tr><td style="padding:24px;">{logo_html}<div style="font-size:16px;font-weight:700;color:#18181b;margin-bottom:4px;">{brand}</div><div style="font-size:12px;font-weight:600;color:{brand_color};text-transform:uppercase;letter-spacing:0.04em;margin-bottom:16px;">Project invitation</div><p style="margin:0 0 16px;color:#3f3f46;font-size:14px;line-height:1.5;">You have been invited to join <strong>{project}</strong> as <strong>{role}</strong>.</p><p style="margin:0 0 20px;"><a href="{invite_href}" style="display:inline-block;background:{brand_color};color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:10px 18px;border-radius:6px;">Accept invitation</a></p><p style="margin:0;color:#71717a;font-size:12px;line-height:1.5;">This single-use link expires in {expires_days} days. If the button doesn't work, paste this URL into your browser:<br><span style="color:#3f3f46;word-break:break-all;">{invite_text}</span></p></td></tr><tr><td style="padding:14px 24px;border-top:1px solid #e4e4e7;background:#fafafa;font-size:12px;color:#71717a;">{footer}</td></tr></table></body></html>"#,
+        brand_color = brand_color,
+        logo_html = logo_html,
+        brand = escape_html(brand_name),
+        project = escape_html(project_name),
+        role = escape_html(role),
+        invite_href = escape_html(invite_url),
+        invite_text = escape_html(invite_url),
+        expires_days = expires_days,
+        footer = escape_html(footer_text),
+    );
+
+    send_smtp_email(&config, &[to_email.to_string()], &subject, plain, html).await?;
+    Ok(true)
+}
+
+async fn deliver_email(
+    db: &SqlitePool,
+    config: &serde_json::Value,
+    item: &TicketNotification,
+) -> Result<(), String> {
+    let recipient_strings = resolve_email_recipients(db, config, item).await?;
+    if recipient_strings.is_empty() {
+        return if item.event == NotificationEvent::Test {
+            Err("Select at least one recipient before sending a test email".to_string())
+        } else {
+            Ok(())
+        };
+    }
+    let (plain, html) = render_email_bodies(config, item);
+    send_smtp_email(config, &recipient_strings, &email_subject(item), plain, html).await
 }
 
 pub fn format_discord_message(n: &TicketNotification) -> String {

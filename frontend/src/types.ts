@@ -69,7 +69,8 @@ export interface InvitationView {
 
 export interface CreatedInvitation {
   invitation: InvitationView;
-  invite_token: string;
+  invite_token?: string;
+  email_sent?: boolean;
 }
 
 export interface PreviewInvitation {

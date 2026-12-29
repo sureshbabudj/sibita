@@ -388,6 +388,29 @@ pub async fn require_project_member_role(
     }
 }
 
+/// Derives the public origin URL for emailed links, preferring the validated `Origin` header,
+/// then the first configured `ALLOWED_ORIGINS` entry, then the `Host` header.
+pub fn derive_public_origin(headers: &HeaderMap, allowed_origins: &[String]) -> String {
+    if let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().trim_end_matches('/'))
+        .filter(|s| !s.is_empty())
+    {
+        return origin.to_string();
+    }
+    if let Some(first) = allowed_origins.first() {
+        return first.trim_end_matches('/').to_string();
+    }
+    let host = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("localhost:8080");
+    format!("http://{host}")
+}
+
 /// Resolves client IP respecting `TRUST_PROXY_HEADERS`.
 pub fn client_ip(headers: &HeaderMap, peer: Option<SocketAddr>, trust_proxy: bool) -> String {
     if trust_proxy {

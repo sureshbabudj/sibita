@@ -469,6 +469,7 @@ export function InviteSheetForm({
   const [role, setRole] = useState<ProjectRole>("editor");
   const [submitting, setSubmitting] = useState(false);
   const [createdLink, setCreatedLink] = useState<string | null>(null);
+  const [sentToEmail, setSentToEmail] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
@@ -476,15 +477,27 @@ export function InviteSheetForm({
     if (!email.trim()) return;
     setSubmitting(true);
     try {
+      const targetEmail = email.trim();
       const res = await api.createInvitation(project.id, {
-        email: email.trim(),
+        email: targetEmail,
         role,
       });
-      const link = `${window.location.origin}/invite#${res.invite_token}`;
-      setCreatedLink(link);
-      setCopied(false);
+      if (res.email_sent) {
+        setCreatedLink(null);
+        setSentToEmail(targetEmail);
+        toast.success(`Invitation email sent to ${targetEmail}.`);
+      } else if (res.invite_token) {
+        const link = `${window.location.origin}/invite#${res.invite_token}`;
+        setSentToEmail(null);
+        setCreatedLink(link);
+        setCopied(false);
+        toast.success("Invitation created.");
+      } else {
+        setCreatedLink(null);
+        setSentToEmail(targetEmail);
+        toast.success("Invitation created.");
+      }
       setEmail("");
-      toast.success("Invitation created.");
       onCreated();
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Failed to create invite.");
@@ -541,6 +554,20 @@ export function InviteSheetForm({
           <p className="text-xs text-muted-foreground">{ROLE_META[role].hint}</p>
         </div>
 
+        {sentToEmail && (
+          <div className="rounded-lg border border-done-500/30 bg-done-soft/50 p-3 text-xs text-foreground">
+            <div className="flex items-center gap-1.5 font-medium">
+              <MailIcon className="size-3.5 text-done-500" aria-hidden />
+              Invitation email sent to{" "}
+              <span className="font-mono">{sentToEmail}</span>.
+            </div>
+            <p className="mt-1 text-muted-foreground">
+              The recipient can accept the single-use link directly from their
+              inbox.
+            </p>
+          </div>
+        )}
+
         {createdLink && (
           <div className="space-y-2 rounded-lg border border-border bg-secondary/50 p-3">
             <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
@@ -573,7 +600,7 @@ export function InviteSheetForm({
       <SheetFooter>
         <SheetClose asChild>
           <Button type="button" variant="outline">
-            {createdLink ? "Done" : "Cancel"}
+            {createdLink || sentToEmail ? "Done" : "Cancel"}
           </Button>
         </SheetClose>
         <Button type="submit" disabled={!email.trim() || submitting}>

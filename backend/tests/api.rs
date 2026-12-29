@@ -1039,3 +1039,161 @@ async fn project_cards_paginate_and_aggregate() {
     assert_eq!(page2["items"].as_array().unwrap().len(), 1);
     assert_eq!(page2["has_more"], false);
 }
+
+#[tokio::test]
+async fn forgot_and_reset_password_flow() {
+    let env = setup().await;
+
+    // 1. Without global SMTP, forgot-password returns 503 uniformly.
+    let resp = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/forgot-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "email": "nobody@example.com" })),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+    // 2. Configure global SMTP (local unroutable port so background send logs a warning without hitting the network).
+    let smtp = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::PUT,
+        "/api/integrations/email",
+        Some(json!({
+            "enabled": true,
+            "mode": "inherit",
+            "config": {
+                "smtp_host": "127.0.0.1",
+                "smtp_port": 1,
+                "tls_mode": "none",
+                "from_email": "sibita@example.com"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(smtp.status(), StatusCode::NO_CONTENT);
+
+    // 3. Unknown and known emails both return uniform 202.
+    let unknown = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/forgot-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "email": "missing@example.com" })),
+    )
+    .await;
+    assert_eq!(unknown.status(), StatusCode::ACCEPTED);
+    let unknown_body = read_json(unknown).await;
+
+    let known = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/forgot-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "email": "admin@example.com" })),
+    )
+    .await;
+    assert_eq!(known.status(), StatusCode::ACCEPTED);
+    let known_body = read_json(known).await;
+    assert_eq!(unknown_body, known_body);
+
+    let (token_count,): (i64,) =
+        sqlx::query_as("SELECT COUNT(*) FROM password_reset_tokens WHERE user_id = ?")
+            .bind(env.admin_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(token_count, 1);
+
+    // 4. Insert a known raw token hash to exercise reset-password end-to-end.
+    let raw_token = "known-reset-token-for-test-0123456789";
+    let token_hash = auth::hash_token(raw_token);
+    let now = auth::unix_now();
+    sqlx::query("DELETE FROM password_reset_tokens WHERE user_id = ?")
+        .bind(env.admin_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO password_reset_tokens (user_id, token_hash, expires_at, created_at)
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(env.admin_id)
+    .bind(&token_hash)
+    .bind(now + 3600)
+    .bind(now)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // Short password rejected.
+    let short_pw = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/reset-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "token": raw_token, "new_password": "short" })),
+    )
+    .await;
+    assert_eq!(short_pw.status(), StatusCode::BAD_REQUEST);
+
+    // Valid reset succeeds and revokes all existing sessions.
+    let ok = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/reset-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "token": raw_token, "new_password": "a-brand-new-password-123" })),
+    )
+    .await;
+    assert_eq!(ok.status(), StatusCode::NO_CONTENT);
+
+    // Replay of the same token fails.
+    let replay = send(
+        &env.app,
+        Method::POST,
+        "/api/auth/reset-password",
+        None,
+        Some(ORIGIN),
+        Some(json!({ "token": raw_token, "new_password": "another-new-password-123" })),
+    )
+    .await;
+    assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
+
+    // Old session cookie is revoked.
+    let me = send(
+        &env.app,
+        Method::GET,
+        "/api/auth/me",
+        Some(&env.admin_cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+
+    // New password logs in cleanly.
+    let new_cookie = login_cookie(
+        &env.app,
+        "admin@example.com",
+        "a-brand-new-password-123",
+        99,
+    )
+    .await;
+    assert!(!new_cookie.is_empty());
+
+    // Prune removes the used token row.
+    db::prune_expired_auth(&env.pool, None).await.unwrap();
+    let (remaining,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM password_reset_tokens")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(remaining, 0);
+}

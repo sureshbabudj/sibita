@@ -17,7 +17,10 @@ use axum::{
 use axum_embed::{FallbackBehavior, ServeEmbed};
 use notifier::Notifier;
 use routes::{
-    auth::{change_password, delete_me, login, logout, logout_all, me, update_me},
+    auth::{
+        change_password, delete_me, forgot_password, login, logout, logout_all, me, reset_password,
+        update_me,
+    },
     health::health,
     ingest::ingest_ticket,
     integrations::{
@@ -110,6 +113,8 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         .route("/api/auth/logout-all", post(logout_all))
         .route("/api/auth/me", get(me).patch(update_me).delete(delete_me))
         .route("/api/auth/password", post(change_password))
+        .route("/api/auth/forgot-password", post(forgot_password))
+        .route("/api/auth/reset-password", post(reset_password))
         // Public/authed invitation redemption (POST-only body tokens)
         .route("/api/invitations/preview", post(preview_invitation))
         .route("/api/invitations/accept", post(accept_invitation))

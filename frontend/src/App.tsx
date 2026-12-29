@@ -54,6 +54,7 @@ import { openCount } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import { AccountPage } from "@/pages/AccountPage";
 import { InvitePage } from "@/pages/InvitePage";
+import { ResetPasswordPage } from "@/pages/ResetPasswordPage";
 import { IssuesPage } from "@/pages/IssuesPage";
 import { KindsPage } from "@/pages/KindsPage";
 import { IntegrationsPage } from "@/pages/IntegrationsPage";
@@ -266,6 +267,18 @@ function DeskRoutes() {
         onAccepted={() => {
           qc.clear();
           void meQuery.refetch();
+        }}
+      />
+    );
+  }
+
+  // Password reset route stays accessible whether signed in or not.
+  if (location.pathname.startsWith("/reset-password")) {
+    return (
+      <ResetPasswordPage
+        onReset={() => {
+          qc.clear();
+          qc.setQueryData(["auth", "me"], null);
         }}
       />
     );

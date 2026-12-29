@@ -1,9 +1,9 @@
 use crate::{
     audit::{self, AuditEntry, AuditOutcome},
     auth::{
-        canonical_email, check_origin, clean_username, client_ip, generate_token, hash_password,
-        hash_token, request_id, require_auth, require_project_role, unix_now, validate_password,
-        Role,
+        canonical_email, check_origin, clean_username, client_ip, derive_public_origin,
+        generate_token, hash_password, hash_token, request_id, require_auth, require_project_role,
+        unix_now, validate_password, Role,
     },
     db,
     error::AppError,
@@ -31,7 +31,9 @@ pub struct InvitationView {
 #[derive(Debug, Serialize)]
 pub struct CreatedInvitationResponse {
     pub invitation: InvitationView,
-    pub invite_token: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub invite_token: Option<String>,
+    pub email_sent: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -131,15 +133,16 @@ pub async fn create_invitation(
     let token_hash = hash_token(&raw_token);
     let now = unix_now();
     let expires_at = now + state.settings.snapshot().invite_ttl_secs();
+    let invite_ttl_days = state.settings.snapshot().invite_ttl_days;
 
     let mut tx = db::begin_immediate(&state.write_db).await?;
-    let exists: Option<(i64,)> = sqlx::query_as("SELECT id FROM projects WHERE id = ?")
+    let project_name: Option<(String,)> = sqlx::query_as("SELECT name FROM projects WHERE id = ?")
         .bind(project_id)
         .fetch_optional(&mut *tx)
         .await?;
-    if exists.is_none() {
+    let Some((project_name,)) = project_name else {
         return Err(AppError::NotFound);
-    }
+    };
 
     // Remove expired unaccepted invite so re-inviting before the 300 s cleanup tick succeeds.
     sqlx::query(
@@ -182,6 +185,26 @@ pub async fn create_invitation(
     .await?;
     tx.commit().await?;
 
+    let origin = derive_public_origin(&headers, &state.allowed_origins);
+    let invite_url = format!("{origin}/invite#{raw_token}");
+    let email_sent = match crate::notifier::send_invitation_email(
+        &state.read_db,
+        project_id,
+        &project_name,
+        &email,
+        role_str,
+        &invite_url,
+        invite_ttl_days.into(),
+    )
+    .await
+    {
+        Ok(sent) => sent,
+        Err(err) => {
+            tracing::warn!(error = %err, project_id, invite_id = id, "failed to send invitation email");
+            false
+        }
+    };
+
     Ok(sensitive_response(
         StatusCode::CREATED,
         Json(CreatedInvitationResponse {
@@ -193,7 +216,9 @@ pub async fn create_invitation(
                 expires_at,
                 created_at: now,
             },
-            invite_token: raw_token,
+            // Only return the raw token when email delivery was skipped or failed.
+            invite_token: if email_sent { None } else { Some(raw_token) },
+            email_sent,
         })
         .into_response(),
     ))
