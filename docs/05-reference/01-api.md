@@ -20,6 +20,8 @@ All `/api/*` routes use JSON. Cookie-authenticated mutations require an exact al
 | `PATCH` | `/api/auth/me` | Update username or email | Authenticated |
 | `DELETE` | `/api/auth/me` | Delete own account | Authenticated |
 | `POST` | `/api/auth/password` | Change password | Authenticated |
+| `POST` | `/api/auth/forgot-password` | Request a password reset email via global SMTP (`202` uniform; `503` if global SMTP unset) | Public |
+| `POST` | `/api/auth/reset-password` | Reset password using single-use token and revoke all sessions (`204`) | Public |
 
 ## Users and Audit
 
@@ -59,6 +61,8 @@ Valid ranges: `ingest_rate_period_seconds` (`1..=3600`), `ingest_rate_burst_size
 
 `GET /api/projects/cards` accepts `limit` (default `10`, `1..=50`), `offset` (default `0`), `q` (name/ID filter), and `recent_ids` (comma-separated project IDs ordered first). Returns `{ items, total, has_more, portfolio }`.
 
+`POST /api/projects/{project_id}/invitations` sends a branded invitation email when project override or global SMTP is configured (ignoring `project_integrations.enabled`). Responses include `email_sent`: when `true`, `invite_token` is omitted; when `false` (no SMTP configured or delivery failed), `invite_token` is returned for manual copying.
+
 Invitation redemption routes:
 
 | Method | Path | Purpose |
@@ -95,6 +99,7 @@ Invitation redemption routes:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/api/tickets` | List accessible tickets |
+| `GET` | `/api/tickets/counts` | Return `{ all, triage, mine, open_by_project }` SQL counts |
 | `POST` | `/api/tickets` | Create ticket |
 | `GET`, `PATCH`, `DELETE` | `/api/tickets/{id}` | Read, update, or delete ticket |
 | `GET` | `/api/tickets/{id}/details` | Comments, logs, attachments, history, votes, and watches |
@@ -113,6 +118,7 @@ Invitation redemption routes:
 | `project_id` | integer | Restrict to project |
 | `kind_id` | integer | Restrict to kind |
 | `status_id` | integer | Restrict to status |
+| `assignee_id` | integer | Restrict to assigned user |
 | `priority` | `low`, `normal`, `high` | Restrict to priority |
 | `before_id` | integer | Cursor-based backward pagination |
 | `limit` | integer | 1 to `max_list_limit` (default 500) rows |

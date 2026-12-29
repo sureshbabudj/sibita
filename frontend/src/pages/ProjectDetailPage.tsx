@@ -169,9 +169,7 @@ export function ProjectDetailPage({
 
   const canManageIntegrations =
     user.is_superadmin ||
-    user.memberships.some(
-      (m) => m.project_id === project.id && m.role === "owner",
-    );
+    user.memberships.some((m) => m.project_id === project.id && m.role === "owner");
 
   const run = async (fn: () => Promise<unknown>, okMsg: string): Promise<boolean> => {
     try {
@@ -226,7 +224,7 @@ export function ProjectDetailPage({
               <Link to={`/statuses?project_id=${project.id}`}>Statuses</Link>
             </Button>
             <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-              <Link to="/team">Members</Link>
+              <Link to={`/projects/${project.id}?tab=users`}>Members</Link>
             </Button>
           </div>
         </div>
@@ -314,10 +312,7 @@ export function ProjectDetailPage({
       )}
 
       {tab === "integrations" && (
-        <ProjectIntegrationsTab
-          project={project}
-          canManage={canManageIntegrations}
-        />
+        <ProjectIntegrationsTab project={project} canManage={canManageIntegrations} />
       )}
     </div>
   );
@@ -438,9 +433,7 @@ function KindsTab({
     <div className="max-w-3xl space-y-5">
       <section className="space-y-4 rounded-lg border border-border bg-card p-6 shadow-2xs">
         <div>
-          <h3 className="text-sm font-semibold text-foreground">
-            Enabled global kinds
-          </h3>
+          <h3 className="text-sm font-semibold text-foreground">Enabled global kinds</h3>
           <p className="text-xs text-muted-foreground">
             Choose which global kinds are available in {project.name}.
           </p>
@@ -484,8 +477,8 @@ function KindsTab({
               </span>
             </h3>
             <p className="text-xs text-muted-foreground">
-              Kinds created specifically for {project.name}. Cannot be deleted
-              while assigned to issues or if it is the last remaining kind.
+              Kinds created specifically for {project.name}. Cannot be deleted while
+              assigned to issues or if it is the last remaining kind.
             </p>
           </div>
           <Button asChild variant="outline" size="sm" className="h-8 text-xs">
@@ -563,8 +556,8 @@ function KindsTab({
                         <AlertDialogDescription>
                           This permanently deletes the local kind{" "}
                           <span className="font-mono">{kind.key}</span> from{" "}
-                          {project.name}. Deletion is blocked by the server if
-                          any issues use it.
+                          {project.name}. Deletion is blocked by the server if any issues
+                          use it.
                         </AlertDialogDescription>
                         <AlertDialogFooter>
                           <AlertDialogCancel asChild>
@@ -620,8 +613,8 @@ function StatusesTab({
           Swimlane statuses &amp; weights
         </h3>
         <p className="text-xs text-muted-foreground">
-          Select enabled statuses and assign unique weights to control board column
-          order for {project.name}.
+          Select enabled statuses and assign unique weights to control board column order
+          for {project.name}.
         </p>
       </div>
       <ProjectStatusesPicker
@@ -679,9 +672,7 @@ function ProjectIntegrationsTab({
       toast.success("Project integration saved.");
     },
     onError: (err) => {
-      toast.error(
-        err instanceof ApiError ? err.message : "Could not save integration.",
-      );
+      toast.error(err instanceof ApiError ? err.message : "Could not save integration.");
     },
   });
 
@@ -703,14 +694,15 @@ function ProjectIntegrationsTab({
   }
 
   const records = query.data ?? [];
-  const selected: IntegrationRecord =
-    records.find((record) => record.provider === selectedProvider) ?? {
-      provider: selectedProvider,
-      enabled: false,
-      mode: "inherit",
-      inherited: true,
-      config: {},
-    };
+  const selected: IntegrationRecord = records.find(
+    (record) => record.provider === selectedProvider,
+  ) ?? {
+    provider: selectedProvider,
+    enabled: false,
+    mode: "inherit",
+    inherited: true,
+    config: {},
+  };
   const providerMeta = INTEGRATION_PROVIDERS.find(
     (item) => item.provider === selectedProvider,
   )!;

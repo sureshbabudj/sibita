@@ -108,6 +108,17 @@ Emails are sent as `multipart/alternative` (plain text + table-safe HTML) with a
 | `intro_text` | Empty | Optional paragraph rendered above the issue card |
 | `footer_text` | `Sent by {brand_name}` | Plain text rendered in footer |
 
+### Transactional Emails (Invitations & Password Resets)
+
+Transactional emails are sent regardless of the project's **`Notifications enabled`** (`On` / `Off`) switch:
+
+| Email | SMTP Source | Fallback when unconfigured or failed |
+| --- | --- | --- |
+| Project invitation | Project override SMTP if configured, else global SMTP merged with project branding | Returns `email_sent: false` and `invite_token` so the UI shows the copyable invite link |
+| Password reset | Global SMTP only (no project scope) | `POST /api/auth/forgot-password` returns `503` (checked before user lookup) |
+
+When an invitation email succeeds (`email_sent: true`), `invite_token` is omitted from the API response. Password reset links expire after **60 minutes**, are single-use, and are delivered to `/reset-password#<token>`. Configure `ALLOWED_ORIGINS` behind reverse proxies so emailed links don't fall back to the `Host` header.
+
 ### SMTP Security Modes (`tls_mode`)
 
 | Mode | Default Port | Behavior |

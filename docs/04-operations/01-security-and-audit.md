@@ -19,7 +19,8 @@ Sibita uses opaque session cookies and Argon2id password hashes.
 | Password hash | Argon2id with `m=19 MiB`, `t=2`, `p=1` |
 | Login timing | A dummy Argon2id verification reduces identity timing differences |
 | Auth concurrency | A single-permit semaphore bounds password-hashing memory |
-| Session revocation | Password changes, logout-all, account deletion, and disable operations remove sessions |
+| Session revocation | Password changes, password resets, logout-all, account deletion, and disable operations remove sessions |
+| Password reset token | 256-bit CSPRNG token in `/reset-password#<token>` fragment; SHA-256 digest in `password_reset_tokens.token_hash`; single-use, 60-minute TTL |
 
 ## Authorization
 
@@ -43,10 +44,11 @@ Superadmins do not receive implicit owner/editor issue permissions. They must be
 | Account disable | Account status and session deletion are committed together |
 | Account re-enable | Existing sessions are not restored; the user must sign in again |
 | Password change | All existing sessions are revoked in the same transaction |
+| Password reset | Requires global SMTP (`503` checked before user lookup); uniform `202` response with off-request SMTP send prevents account enumeration; consumes token, deletes sibling tokens, and revokes all sessions in one transaction |
 
 ## Invitations
 
-Invitations use a 32-byte CSPRNG token delivered in the `#token=...` URL fragment. Only the SHA-256 digest is stored.
+Invitations use a 32-byte CSPRNG token delivered in the `/invite#<token>` URL fragment. Only the SHA-256 digest is stored. When project override or global SMTP is configured, the invitation email is sent directly and `invite_token` is omitted from the API response.
 
 | State | Meaning |
 | --- | --- |
@@ -129,7 +131,7 @@ Passwords, session tokens, invitation tokens, and cookie values must not be writ
 | `BOOTSTRAP_ADMIN_*` | Set all three only when `users` is empty; remove all three together after first boot |
 | SMTP credentials | Use dedicated revocable accounts; `smtp_password` is stored in SQLite `config_json` (protect `/data` and backups) |
 | Session cookies | Never log `Cookie` or `Set-Cookie` headers |
-| Invitations | Raw tokens occur only in the `#token=...` fragment and redemption request |
+| Invitations & resets | Raw tokens occur only in URL `#<token>` fragments, emailed links, and redemption requests; never stored or logged in plaintext |
 
 ## Outbound Integration Security
 

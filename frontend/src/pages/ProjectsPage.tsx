@@ -160,9 +160,7 @@ export function ProjectsPage({
         </div>
       ) : cardsQuery.isError ? (
         <div className="rounded-lg border border-alert-500/30 bg-alert-soft px-6 py-10 text-center">
-          <p className="text-sm font-medium text-alert-400">
-            Could not load projects.
-          </p>
+          <p className="text-sm font-medium text-alert-400">Could not load projects.</p>
           <Button
             variant="outline"
             size="sm"
@@ -206,8 +204,8 @@ export function ProjectsPage({
                 No projects registered yet
               </p>
               <p className="mt-1 max-w-sm text-xs text-muted-foreground">
-                Create a project to configure its kinds, weighted swimlane statuses,
-                and start triaging tickets.
+                Create a project to configure its kinds, weighted swimlane statuses, and
+                start triaging tickets.
               </p>
               <Button asChild size="sm" className="mt-4 gap-1.5">
                 <Link to="/projects/new">
@@ -280,10 +278,7 @@ function HealthKpiCard({
         </p>
         <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p>
       </div>
-      <span
-        className={cn("mt-1 size-2.5 shrink-0 rounded-full", dotClass)}
-        aria-hidden
-      />
+      <span className={cn("mt-1 size-2.5 shrink-0 rounded-full", dotClass)} aria-hidden />
     </div>
   );
 }
@@ -343,10 +338,7 @@ function ProjectCard({
 
         <div className="flex shrink-0 items-center gap-1">
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-secondary px-2 py-0.5 text-[11px] font-medium text-foreground">
-            <span
-              className={cn("size-1.5 rounded-full", healthMeta.dot)}
-              aria-hidden
-            />
+            <span className={cn("size-1.5 rounded-full", healthMeta.dot)} aria-hidden />
             {healthMeta.label}
           </span>
 
@@ -384,7 +376,7 @@ function ProjectCard({
                 Kinds ({project.kind_count})
               </Link>
               <Link
-                to="/team"
+                to={`/projects/${project.id}?tab=users`}
                 onClick={() => {
                   onSelect();
                   setMenuOpen(false);
