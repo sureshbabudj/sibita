@@ -187,6 +187,21 @@ function DeskRoutes() {
     enabled: isAuthed,
   });
 
+  // Shares cache key with IssuesPage unfiltered counts so sidebar shows real SQL totals.
+  const countsQuery = useQuery({
+    queryKey: ["tickets", "counts", null, null, null, null],
+    queryFn: () => api.getTicketCounts({}),
+    enabled: isAuthed,
+  });
+
+  const openByProject = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const row of countsQuery.data?.open_by_project ?? []) {
+      map.set(row.project_id, row.open);
+    }
+    return map;
+  }, [countsQuery.data]);
+
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const { recentIds, recordProject } = useRecentProjects(user?.id ?? null);
   const sortedProjects = useMemo(
@@ -435,7 +450,7 @@ function DeskRoutes() {
             to="/issues"
             icon={ListChecksIcon}
             label="All Issues"
-            count={roster.length}
+            count={countsQuery.data?.all ?? roster.length}
             onClick={() => setSidebarOpen(false)}
           />
         </div>
@@ -543,7 +558,9 @@ function DeskRoutes() {
                 )
               ) : (
                 sidebarProjects.map((project) => {
-                  const open = openCount(roster, project.id);
+                  const open = countsQuery.data
+                    ? (openByProject.get(project.id) ?? 0)
+                    : openCount(roster, project.id);
                   const isActiveProject = activeProjectIdParam === project.id;
                   return (
                     <Link

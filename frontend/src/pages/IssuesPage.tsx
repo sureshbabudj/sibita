@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowUpDownIcon,
@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { RichTextViewer } from "@/components/RichTextEditor";
+import { RichTextEditor, RichTextViewer } from "@/components/RichTextEditor";
 import { TicketSheet } from "@/components/TicketSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -115,7 +115,6 @@ export function IssuesPage({
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [commentBody, setCommentBody] = useState("");
-  const commentRef = useRef<HTMLTextAreaElement | null>(null);
 
   const setParam = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -124,14 +123,74 @@ export function IssuesPage({
     } else {
       next.set(key, value);
     }
+    if (key === "project_id") {
+      next.delete("kind_id");
+      next.delete("status_id");
+    }
     setParams(next);
   };
 
   const clearAll = () => setParams({});
 
+  const parsedProjectId = projectFilter !== "all" ? Number(projectFilter) : null;
+  const parsedKindId = kindFilter !== "all" ? Number(kindFilter) : null;
+  const parsedStatusId = statusFilter !== "all" ? Number(statusFilter) : null;
+  const parsedPriority = priorityFilter !== "all" ? priorityFilter : null;
+
   const ticketsQuery = useQuery({
-    queryKey: ["tickets", null, null],
-    queryFn: () => api.listTickets({}),
+    queryKey: [
+      "tickets",
+      parsedProjectId,
+      parsedKindId,
+      parsedStatusId,
+      parsedPriority,
+    ],
+    queryFn: () =>
+      api.listTickets({
+        project_id: parsedProjectId,
+        kind_id: parsedKindId,
+        status_id: parsedStatusId,
+        priority: parsedPriority,
+      }),
+  });
+
+  // Fetch exact SQL counts so pills aren't capped at max_list_limit (500).
+  const countsQuery = useQuery({
+    queryKey: [
+      "tickets",
+      "counts",
+      parsedProjectId,
+      parsedKindId,
+      parsedStatusId,
+      parsedPriority,
+    ],
+    queryFn: () =>
+      api.getTicketCounts({
+        project_id: parsedProjectId,
+        kind_id: parsedKindId,
+        status_id: parsedStatusId,
+        priority: parsedPriority,
+      }),
+  });
+
+  // Fetch assigned-to-me separately so it is never truncated by the 500-row cap.
+  const mineQuery = useQuery({
+    queryKey: [
+      "tickets",
+      parsedProjectId,
+      parsedKindId,
+      parsedStatusId,
+      parsedPriority,
+      user.id,
+    ],
+    queryFn: () =>
+      api.listTickets({
+        project_id: parsedProjectId,
+        kind_id: parsedKindId,
+        status_id: parsedStatusId,
+        priority: parsedPriority,
+        assignee_id: user.id,
+      }),
   });
 
   const allKinds = useMemo(() => {
@@ -158,20 +217,20 @@ export function IssuesPage({
   }, [projects, globalStatuses, projectFilter]);
 
   const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
-  const triageCount = useMemo(
+  const mineTickets = useMemo(() => mineQuery.data ?? [], [mineQuery.data]);
+  const fallbackTriageCount = useMemo(
     () => allTickets.filter(isTriageTicket).length,
     [allTickets],
   );
-  const mineCount = useMemo(
-    () => allTickets.filter((t) => t.assignee_id === user.id).length,
-    [allTickets, user.id],
-  );
+  const allCount = countsQuery.data?.all ?? allTickets.length;
+  const triageCount = countsQuery.data?.triage ?? fallbackTriageCount;
+  const mineCount = countsQuery.data?.mine ?? mineTickets.length;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = allTickets.filter((t) => {
+    const source = smartView === "mine" ? mineTickets : allTickets;
+    const list = source.filter((t) => {
       if (smartView === "triage" && !isTriageTicket(t)) return false;
-      if (smartView === "mine" && t.assignee_id !== user.id) return false;
       if (projectFilter !== "all" && String(t.project_id) !== projectFilter) return false;
       if (kindFilter !== "all" && String(t.kind_id) !== kindFilter) return false;
       if (statusFilter !== "all" && String(t.status_id) !== statusFilter) return false;
@@ -205,8 +264,8 @@ export function IssuesPage({
     });
   }, [
     allTickets,
+    mineTickets,
     smartView,
-    user.id,
     projectFilter,
     kindFilter,
     statusFilter,
@@ -289,7 +348,7 @@ export function IssuesPage({
         if (prev) setSelectedId(prev.id);
       } else if (key === "m" && selectedTicket) {
         e.preventDefault();
-        commentRef.current?.focus();
+        document.getElementById("triage-comment-input")?.focus();
       } else if (
         key === "a" &&
         selectedTicket &&
@@ -384,7 +443,7 @@ export function IssuesPage({
                 ],
                 [
                   "all",
-                  `All (${ticketsQuery.isLoading ? "—" : allTickets.length})`,
+                  `All (${ticketsQuery.isLoading && !countsQuery.data ? "—" : allCount})`,
                 ],
               ] as [SmartView, string][]
             ).map(([key, label]) => (
@@ -450,9 +509,9 @@ export function IssuesPage({
                 Updating…
               </span>
             )}
-            {ticketsQuery.isLoading
+            {ticketsQuery.isLoading && !countsQuery.data
               ? "Loading…"
-              : `${filtered.length} of ${allTickets.length}`}
+              : `${filtered.length} of ${allCount}`}
           </span>
         </div>
       </div>
@@ -639,7 +698,11 @@ export function IssuesPage({
             <div className="overflow-hidden rounded-lg border border-border bg-background/50">
               <div className="flex items-center justify-between border-b border-border bg-secondary/45 px-3 py-2 text-[11px] text-muted-foreground">
                 <span>
-                  {filtered.length} issue{filtered.length === 1 ? "" : "s"}
+                  {filtered.length}
+                  {allCount > filtered.length && smartView === "all"
+                    ? ` of ${allCount}`
+                    : ""}{" "}
+                  issue{filtered.length === 1 ? "" : "s"}
                   {filtered.length > 100 ? " (showing first 100)" : ""}
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono text-[10px]">
@@ -850,13 +913,16 @@ export function IssuesPage({
                     }}
                     className="mt-5 space-y-2 border-t border-border pt-4"
                   >
-                    <textarea
-                      ref={commentRef}
-                      value={commentBody}
-                      onChange={(e) => setCommentBody(e.target.value)}
-                      placeholder="Write a triage note or reply… (press m)"
+                    <RichTextEditor
+                      id="triage-comment-input"
+                      compact
                       rows={3}
-                      className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:border-ring focus-visible:outline-none"
+                      maxLength={2000}
+                      mentionProjectId={selectedTicket.project_id}
+                      value={commentBody}
+                      onChange={setCommentBody}
+                      placeholder="Write a triage note or reply… (press m, @ to mention)"
+                      ariaLabel="Write a triage note or reply"
                     />
                     <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>

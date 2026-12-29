@@ -21,6 +21,7 @@ import type {
   Ticket,
   TicketAttachment,
   TicketComment,
+  TicketCounts,
   TicketDetails,
   TicketPatch,
   TicketWorkLog,
@@ -236,15 +237,35 @@ export const api = {
   },
 
   // --- Tickets ---
+  getTicketCounts(params: {
+    project_id?: number | null;
+    kind_id?: number | null;
+    status_id?: number | null;
+    priority?: string | null;
+  }): Promise<TicketCounts> {
+    const q = new URLSearchParams();
+    if (params.project_id != null) q.set("project_id", String(params.project_id));
+    if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
+    if (params.status_id != null) q.set("status_id", String(params.status_id));
+    if (params.priority) q.set("priority", params.priority);
+    return request<TicketCounts>(`/api/tickets/counts?${q}`);
+  },
+
   listTickets(params: {
     project_id?: number | null;
     kind_id?: number | null;
     status_id?: number | null;
+    priority?: string | null;
+    assignee_id?: number | null;
   }): Promise<Ticket[]> {
     const q = new URLSearchParams();
     if (params.project_id != null) q.set("project_id", String(params.project_id));
     if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
     if (params.status_id != null) q.set("status_id", String(params.status_id));
+    if (params.priority) q.set("priority", params.priority);
+    if (params.assignee_id != null) {
+      q.set("assignee_id", String(params.assignee_id));
+    }
     return request<Ticket[]>(`/api/tickets?${q}`);
   },
 

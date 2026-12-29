@@ -48,7 +48,9 @@ use routes::{
         delete_work_log, get_ticket_details, toggle_vote, toggle_watch, update_comment,
         update_work_log,
     },
-    tickets::{create_ticket, delete_ticket, get_ticket, list_tickets, update_ticket},
+    tickets::{
+        create_ticket, delete_ticket, get_ticket, get_ticket_counts, list_tickets, update_ticket,
+    },
     users::{
         delete_user, disable_user, enable_user, list_audit_events, list_users, set_superadmin,
         update_user,
@@ -206,6 +208,7 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             patch(update_global_status).delete(delete_global_status),
         )
         .route("/api/tickets", get(list_tickets).post(create_ticket))
+        .route("/api/tickets/counts", get(get_ticket_counts))
         .route(
             "/api/tickets/{id}",
             get(get_ticket).patch(update_ticket).delete(delete_ticket),

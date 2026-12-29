@@ -409,6 +409,7 @@ pub struct ListParams {
     pub kind_id: Option<i64>,
     pub status_id: Option<i64>,
     pub priority: Option<TicketPriority>,
+    pub assignee_id: Option<i64>,
     pub before_id: Option<i64>,
     pub limit: Option<u32>,
 }

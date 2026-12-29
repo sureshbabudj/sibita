@@ -187,6 +187,18 @@ export interface ProjectCardsResponse {
   portfolio: PortfolioHealth;
 }
 
+export interface ProjectOpenCount {
+  project_id: number;
+  open: number;
+}
+
+export interface TicketCounts {
+  all: number;
+  triage: number;
+  mine: number;
+  open_by_project: ProjectOpenCount[];
+}
+
 export interface Ticket {
   id: number;
   project_id: number;

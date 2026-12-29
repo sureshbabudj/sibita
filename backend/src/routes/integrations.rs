@@ -3,8 +3,8 @@ use crate::{
     error::AppError,
     models::{IntegrationConfigView, IntegrationUpdatePayload},
     notifier::{
-        merge_email_inherit, pick_email_project_fields, test_integration_delivery,
-        NotificationEvent, TicketNotification,
+        merge_provider_inherit, pick_provider_project_fields, provider_configured,
+        test_integration_delivery, NotificationEvent, TicketNotification,
     },
     AppState,
 };
@@ -82,10 +82,10 @@ pub async fn list_global_integrations(
         .fetch_optional(&state.read_db)
         .await?;
         let (enabled, config) = match row {
-            Some((enabled, config_json)) => (
-                enabled != 0,
-                serde_json::from_str(&config_json).unwrap_or_else(|_| json!({})),
-            ),
+            Some((_, config_json)) => {
+                let parsed = serde_json::from_str(&config_json).unwrap_or_else(|_| json!({}));
+                (provider_configured(provider, &parsed), parsed)
+            }
             None => (false, json!({})),
         };
         result.push(IntegrationConfigView {
@@ -137,6 +137,7 @@ pub async fn update_global_integration(
         }
     }
 
+    let config_configured = provider_configured(&provider, &config);
     sqlx::query(
         "INSERT INTO global_integrations (provider, enabled, config_json, updated_at)
          VALUES (?, ?, ?, datetime('now'))
@@ -146,7 +147,7 @@ pub async fn update_global_integration(
            updated_at = datetime('now')",
     )
     .bind(&provider)
-    .bind(body.enabled)
+    .bind(config_configured)
     .bind(config.to_string())
     .execute(&state.write_db)
     .await?;
@@ -173,44 +174,45 @@ pub async fn list_project_integrations(
         .fetch_optional(&state.read_db)
         .await?;
 
-        let global_row = sqlx::query_as::<_, (i64, String)>(
-            "SELECT enabled, config_json FROM global_integrations WHERE provider = ?",
+        let global_row = sqlx::query_as::<_, (String,)>(
+            "SELECT config_json FROM global_integrations WHERE provider = ?",
         )
         .bind(provider)
         .fetch_optional(&state.read_db)
         .await?;
 
         let (mode, enabled, config, inherited) = match project_row {
-            Some((mode, enabled, config_json)) => {
+            Some((raw_mode, enabled, config_json)) => {
                 let config = serde_json::from_str(&config_json).unwrap_or_else(|_| json!({}));
-                let inherited = mode == "inherit";
-                let effective_enabled = if inherited {
-                    global_row.as_ref().is_some_and(|row| row.0 != 0)
+                // Legacy "disabled" rows normalize cleanly to inherit + off.
+                let (mode, effective_enabled) = if raw_mode == "disabled" {
+                    ("inherit".to_string(), false)
                 } else {
-                    enabled != 0
+                    (raw_mode, enabled != 0)
                 };
+                let inherited = mode == "inherit";
                 let effective_config = if inherited {
                     let global_cfg = global_row
                         .as_ref()
-                        .and_then(|row| serde_json::from_str(&row.1).ok())
+                        .and_then(|row| serde_json::from_str(&row.0).ok())
                         .unwrap_or_else(|| json!({}));
-                    if provider == "email" {
-                        merge_email_inherit(&global_cfg, &config)
-                    } else {
-                        global_cfg
-                    }
+                    merge_provider_inherit(provider, &global_cfg, &config)
                 } else {
                     config
                 };
                 (mode, effective_enabled, effective_config, inherited)
             }
             None => {
-                let enabled = global_row.as_ref().is_some_and(|row| row.0 != 0);
-                let config = global_row
+                let global_cfg = global_row
                     .as_ref()
-                    .and_then(|row| serde_json::from_str(&row.1).ok())
+                    .and_then(|row| serde_json::from_str(&row.0).ok())
                     .unwrap_or_else(|| json!({}));
-                ("inherit".to_string(), enabled, config, true)
+                (
+                    "inherit".to_string(),
+                    false,
+                    merge_provider_inherit(provider, &global_cfg, &json!({})),
+                    true,
+                )
             }
         };
         result.push(IntegrationConfigView {
@@ -242,20 +244,13 @@ pub async fn update_project_integration(
         ));
     }
 
-    let config = if body.mode == "inherit" {
-        if provider == "email" {
-            pick_email_project_fields(&body.config)
-        } else if let Some((config_json,)) = sqlx::query_as::<_, (String,)>(
-            "SELECT config_json FROM global_integrations WHERE provider = ?",
-        )
-        .bind(&provider)
-        .fetch_optional(&state.read_db)
-        .await?
-        {
-            serde_json::from_str(&config_json).unwrap_or_else(|_| json!({}))
-        } else {
-            json!({})
-        }
+    let (stored_mode, stored_enabled) = if body.mode == "disabled" {
+        ("inherit", false)
+    } else {
+        (body.mode.as_str(), body.enabled)
+    };
+    let config = if stored_mode == "inherit" {
+        pick_provider_project_fields(&provider, &body.config)
     } else {
         merge_project_config(&state.read_db, project_id, &provider, body.config).await?
     };
@@ -271,8 +266,8 @@ pub async fn update_project_integration(
     )
     .bind(project_id)
     .bind(&provider)
-    .bind(&body.mode)
-    .bind(body.enabled)
+    .bind(stored_mode)
+    .bind(stored_enabled)
     .bind(config.to_string())
     .execute(&state.write_db)
     .await?;
@@ -309,11 +304,7 @@ pub async fn test_project_integration(
         } else {
             json!({})
         };
-        if provider == "email" {
-            merge_email_inherit(&global_cfg, &body.config)
-        } else {
-            global_cfg
-        }
+        merge_provider_inherit(&provider, &global_cfg, &body.config)
     } else {
         merge_project_config(&state.read_db, project_id, &provider, body.config).await?
     };

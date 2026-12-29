@@ -70,11 +70,11 @@ Invitation redemption routes:
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/integrations` | List global Discord, Slack, webhook, and email SMTP settings |
-| `PUT` | `/api/integrations/{provider}` | Update a global provider setting |
-| `GET` | `/api/projects/{project_id}/integrations` | List effective project provider settings (merges global SMTP with project email rules/branding on `inherit`) |
-| `PUT` | `/api/projects/{project_id}/integrations/{provider}` | Set inherit, override, or disabled mode (preserves project email rules/branding on `inherit`) |
-| `POST` | `/api/projects/{project_id}/integrations/{provider}/test` | Send a test notification (works in `inherit` mode for email) |
+| `GET` | `/api/integrations` | List global connection defaults (Discord, Slack, webhook URLs, SMTP); `enabled` reflects whether credentials are configured |
+| `PUT` | `/api/integrations/{provider}` | Update global connection defaults (`enabled` is derived from non-empty credentials) |
+| `GET` | `/api/projects/{project_id}/integrations` | List effective project settings (merges global credentials with project rules/branding on `inherit`; normalizes legacy `disabled` to `inherit` + `enabled: false`) |
+| `PUT` | `/api/projects/{project_id}/integrations/{provider}` | Save project `enabled` (`On`/`Off`), connection mode (`inherit` or `override`), rules, and branding |
+| `POST` | `/api/projects/{project_id}/integrations/{provider}/test` | Send a test notification (works in both `inherit` and `override` modes) |
 
 ## Kinds and Statuses
 

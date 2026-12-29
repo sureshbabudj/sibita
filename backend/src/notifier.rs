@@ -100,11 +100,7 @@ impl Notifier {
             return;
         }
         let exists = sqlx::query_as::<_, (i64,)>(
-            "SELECT EXISTS(
-                SELECT 1 FROM global_integrations WHERE enabled != 0
-                UNION ALL
-                SELECT 1 FROM project_integrations WHERE mode = 'override' AND enabled != 0
-            )",
+            "SELECT EXISTS(SELECT 1 FROM project_integrations WHERE enabled != 0)",
         )
         .fetch_one(db)
         .await;
@@ -148,50 +144,85 @@ const PROJECT_EMAIL_KEYS: [&str; 9] = [
     "footer_text",
 ];
 
-pub fn merge_email_inherit(
+const GLOBAL_EMAIL_KEYS: [&str; 6] = [
+    "smtp_host",
+    "smtp_port",
+    "tls_mode",
+    "smtp_username",
+    "smtp_password",
+    "from_email",
+];
+
+pub fn merge_provider_inherit(
+    provider: &str,
     global: &serde_json::Value,
     project: &serde_json::Value,
 ) -> serde_json::Value {
     let mut merged = serde_json::Map::new();
-    if let Some(g) = global.as_object() {
-        for key in [
-            "smtp_host",
-            "smtp_port",
-            "tls_mode",
-            "smtp_username",
-            "smtp_password",
-            "from_email",
-        ] {
-            if let Some(val) = g.get(key) {
-                merged.insert(key.to_string(), val.clone());
+    if provider == "email" {
+        if let Some(g) = global.as_object() {
+            for key in GLOBAL_EMAIL_KEYS {
+                if let Some(val) = g.get(key) {
+                    merged.insert(key.to_string(), val.clone());
+                }
             }
         }
-    }
-    if let Some(p) = project.as_object() {
-        for key in PROJECT_EMAIL_KEYS {
-            if let Some(val) = p.get(key) {
-                merged.insert(key.to_string(), val.clone());
+        if let Some(p) = project.as_object() {
+            for key in PROJECT_EMAIL_KEYS {
+                if let Some(val) = p.get(key) {
+                    merged.insert(key.to_string(), val.clone());
+                }
+            }
+        }
+    } else {
+        if let Some(g) = global.as_object() {
+            if let Some(url) = g.get("webhook_url") {
+                merged.insert("webhook_url".to_string(), url.clone());
+            }
+        }
+        if let Some(p) = project.as_object() {
+            if let Some(keys) = p.get("notify_status_keys") {
+                merged.insert("notify_status_keys".to_string(), keys.clone());
             }
         }
     }
     serde_json::Value::Object(merged)
 }
 
-pub fn pick_email_project_fields(config: &serde_json::Value) -> serde_json::Value {
+pub fn pick_provider_project_fields(
+    provider: &str,
+    config: &serde_json::Value,
+) -> serde_json::Value {
     let mut kept = serde_json::Map::new();
     if let Some(obj) = config.as_object() {
-        for key in PROJECT_EMAIL_KEYS {
-            if let Some(val) = obj.get(key) {
-                kept.insert(key.to_string(), val.clone());
+        if provider == "email" {
+            for key in PROJECT_EMAIL_KEYS {
+                if let Some(val) = obj.get(key) {
+                    kept.insert(key.to_string(), val.clone());
+                }
             }
+        } else if let Some(keys) = obj.get("notify_status_keys") {
+            kept.insert("notify_status_keys".to_string(), keys.clone());
         }
     }
     serde_json::Value::Object(kept)
 }
 
+pub fn provider_configured(provider: &str, config: &serde_json::Value) -> bool {
+    let key = if provider == "email" {
+        "smtp_host"
+    } else {
+        "webhook_url"
+    };
+    config
+        .get(key)
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty())
+}
+
 async fn effective_integrations(db: &SqlitePool, project_id: i64) -> Vec<IntegrationSetting> {
-    let global_rows = sqlx::query_as::<_, (String, i64, String)>(
-        "SELECT provider, enabled, config_json FROM global_integrations",
+    let global_rows = sqlx::query_as::<_, (String, String)>(
+        "SELECT provider, config_json FROM global_integrations",
     )
     .fetch_all(db)
     .await
@@ -211,34 +242,23 @@ async fn effective_integrations(db: &SqlitePool, project_id: i64) -> Vec<Integra
         let global = global_rows.iter().find(|row| row.0 == provider);
 
         let setting = match project {
-            Some((_, mode, _, _)) if mode == "disabled" => None,
-            Some((_, mode, enabled, config_json)) if mode == "override" => {
-                (*enabled != 0).then(|| IntegrationSetting {
+            Some((_, mode, enabled, config_json)) if *enabled != 0 && mode != "disabled" => {
+                let p: serde_json::Value =
+                    serde_json::from_str(config_json).unwrap_or_else(|_| json!({}));
+                let merged = if mode == "override" {
+                    p
+                } else {
+                    let g: serde_json::Value = global
+                        .and_then(|(_, global_json)| serde_json::from_str(global_json).ok())
+                        .unwrap_or_else(|| json!({}));
+                    merge_provider_inherit(provider, &g, &p)
+                };
+                provider_configured(provider, &merged).then(|| IntegrationSetting {
                     provider: provider.to_string(),
-                    config: serde_json::from_str(config_json).unwrap_or_else(|_| json!({})),
+                    config: merged,
                 })
             }
-            Some((_, mode, _, config_json)) if mode == "inherit" && provider == "email" => {
-                global.and_then(|(_, enabled, global_json)| {
-                    if *enabled == 0 {
-                        return None;
-                    }
-                    let g: serde_json::Value =
-                        serde_json::from_str(global_json).unwrap_or_else(|_| json!({}));
-                    let p: serde_json::Value =
-                        serde_json::from_str(config_json).unwrap_or_else(|_| json!({}));
-                    Some(IntegrationSetting {
-                        provider: provider.to_string(),
-                        config: merge_email_inherit(&g, &p),
-                    })
-                })
-            }
-            _ => global.and_then(|(_, enabled, config_json)| {
-                (*enabled != 0).then(|| IntegrationSetting {
-                    provider: provider.to_string(),
-                    config: serde_json::from_str(config_json).unwrap_or_else(|_| json!({})),
-                })
-            }),
+            _ => None,
         };
         if let Some(setting) = setting {
             settings.push(setting);
@@ -255,6 +275,62 @@ pub async fn test_integration_delivery(
     item: &TicketNotification,
 ) -> Result<(), String> {
     deliver_one(db, http, provider, config, item).await
+}
+
+fn should_deliver_webhook(config: &serde_json::Value, item: &TicketNotification) -> bool {
+    match item.event {
+        NotificationEvent::Created
+        | NotificationEvent::StatusChanged
+        | NotificationEvent::Deleted => {
+            let Some(keys) = config.get("notify_status_keys").and_then(|v| v.as_array()) else {
+                return false;
+            };
+            let target = item.status_key.trim().to_ascii_lowercase();
+            !target.is_empty()
+                && keys.iter().any(|v| {
+                    v.as_str()
+                        .is_some_and(|k| k.trim().eq_ignore_ascii_case(&target))
+                })
+        }
+        NotificationEvent::Test => true,
+        NotificationEvent::Assigned | NotificationEvent::Commented => false,
+    }
+}
+
+fn webhook_event_name(event: NotificationEvent) -> &'static str {
+    match event {
+        NotificationEvent::Created => "ticket.created",
+        NotificationEvent::StatusChanged => "ticket.status_changed",
+        NotificationEvent::Deleted => "ticket.deleted",
+        NotificationEvent::Assigned => "ticket.assigned",
+        NotificationEvent::Commented => "ticket.commented",
+        NotificationEvent::Test => "ticket.test",
+    }
+}
+
+fn format_webhook_message(n: &TicketNotification) -> String {
+    let base = format_discord_message(n);
+    let prefix = match n.event {
+        NotificationEvent::StatusChanged => {
+            let transition = match &n.old_status {
+                Some(old) => format!("{old} -> {}", n.status),
+                None => n.status.clone(),
+            };
+            Some(format!("Status changed: {transition}"))
+        }
+        NotificationEvent::Deleted => Some("Issue deleted".to_string()),
+        _ => None,
+    };
+    let Some(prefix) = prefix else {
+        return base;
+    };
+    let content = format!("{prefix}\n{base}");
+    if content.chars().count() <= DISCORD_CONTENT_LIMIT {
+        return content;
+    }
+    let mut truncated: String = content.chars().take(DISCORD_CONTENT_LIMIT - 1).collect();
+    truncated.push('…');
+    truncated
 }
 
 async fn deliver_integrations(
@@ -294,13 +370,7 @@ async fn deliver_integrations(
     }
 
     for setting in providers {
-        // Keep Discord, Slack, and Generic webhook strictly on Created/Test events.
-        if setting.provider != "email"
-            && !matches!(
-                item.event,
-                NotificationEvent::Created | NotificationEvent::Test
-            )
-        {
+        if setting.provider != "email" && !should_deliver_webhook(&setting.config, item) {
             continue;
         }
         if let Err(error) = deliver_one(db, http, &setting.provider, &setting.config, item).await {
@@ -329,7 +399,7 @@ async fn deliver_one(
             let response = http
                 .post(url)
                 .json(&json!({
-                    "content": format_discord_message(item),
+                    "content": format_webhook_message(item),
                     "allowed_mentions": { "parse": [] },
                 }))
                 .send()
@@ -347,7 +417,7 @@ async fn deliver_one(
             let response = http
                 .post(url)
                 .json(&json!({
-                    "text": format_discord_message(item),
+                    "text": format_webhook_message(item),
                 }))
                 .send()
                 .await
@@ -364,7 +434,7 @@ async fn deliver_one(
             let response = http
                 .post(url)
                 .json(&json!({
-                    "event": "ticket.created",
+                    "event": webhook_event_name(item.event),
                     "project": {
                         "id": item.project_id,
                         "name": item.project,
@@ -372,6 +442,8 @@ async fn deliver_one(
                     "ticket": {
                         "kind": item.kind,
                         "status": item.status,
+                        "status_key": item.status_key,
+                        "old_status": item.old_status,
                         "priority": item.priority.as_str(),
                         "name": item.name,
                         "email": item.email,
@@ -1173,10 +1245,18 @@ mod tests {
             "brand_name": "MealShift",
             "status_rules": [{ "status_key": "new", "recipient_user_ids": [dev_id] }]
         });
-        let merged = merge_email_inherit(&global, &project);
+        let merged = merge_provider_inherit("email", &global, &project);
         assert_eq!(merged["smtp_host"], "mail.smtp2go.com");
         assert_eq!(merged["brand_name"], "MealShift");
         assert!(merged["status_rules"].is_array());
+
+        let wh_merged = merge_provider_inherit(
+            "discord",
+            &json!({ "webhook_url": "https://discord.example/hook", "notify_status_keys": ["new"] }),
+            &json!({ "webhook_url": "https://evil.example", "notify_status_keys": ["done"] }),
+        );
+        assert_eq!(wh_merged["webhook_url"], "https://discord.example/hook");
+        assert_eq!(wh_merged["notify_status_keys"], json!(["done"]));
 
         // Assigned -> only the assigned user
         let assigned = TicketNotification {
@@ -1282,5 +1362,92 @@ mod tests {
             "Hey @Alice. check email@domain.com, `@bob`, ```\n@carol\n``` and @alice again + @dave_1",
         );
         assert_eq!(out, vec!["alice", "dave_1"]);
+    }
+
+    #[test]
+    fn webhook_event_rules_match_create_delete_and_status_keys() {
+        let base = TicketNotification {
+            event: NotificationEvent::Created,
+            project_id: 1,
+            project: "MealShift".into(),
+            kind: "bug".into(),
+            status: "New".into(),
+            status_key: "new".into(),
+            old_status: None,
+            priority: TicketPriority::Normal,
+            name: "Ada".into(),
+            email: "ada@example.com".into(),
+            title: "T1".into(),
+            description: String::new(),
+            assignee_id: None,
+            assignee_username: None,
+            actor_user_id: None,
+            comment_author: None,
+        };
+        // Default config: Created, Deleted, and StatusChanged are off until configured
+        assert!(!should_deliver_webhook(&json!({}), &base));
+        assert!(!should_deliver_webhook(
+            &json!({}),
+            &TicketNotification {
+                event: NotificationEvent::Deleted,
+                status_key: "deleted".into(),
+                ..base.clone()
+            }
+        ));
+        assert!(!should_deliver_webhook(
+            &json!({}),
+            &TicketNotification {
+                event: NotificationEvent::StatusChanged,
+                status_key: "done".into(),
+                ..base.clone()
+            }
+        ));
+
+        let cfg = json!({
+            "notify_status_keys": ["New", "Done", "deleted"]
+        });
+        // Created matches initial status_key="new"
+        assert!(should_deliver_webhook(&cfg, &base));
+        // Created does NOT match when its status_key isn't in notify_status_keys
+        assert!(!should_deliver_webhook(
+            &cfg,
+            &TicketNotification {
+                status_key: "backlog".into(),
+                ..base.clone()
+            }
+        ));
+        assert!(should_deliver_webhook(
+            &cfg,
+            &TicketNotification {
+                event: NotificationEvent::Deleted,
+                status_key: "deleted".into(),
+                ..base.clone()
+            }
+        ));
+        assert!(should_deliver_webhook(
+            &cfg,
+            &TicketNotification {
+                event: NotificationEvent::StatusChanged,
+                status: "Done".into(),
+                status_key: "done".into(),
+                old_status: Some("New".into()),
+                ..base.clone()
+            }
+        ));
+        assert!(!should_deliver_webhook(
+            &cfg,
+            &TicketNotification {
+                event: NotificationEvent::StatusChanged,
+                status_key: "in_progress".into(),
+                ..base.clone()
+            }
+        ));
+        assert!(!should_deliver_webhook(
+            &cfg,
+            &TicketNotification {
+                event: NotificationEvent::Commented,
+                ..base
+            }
+        ));
     }
 }

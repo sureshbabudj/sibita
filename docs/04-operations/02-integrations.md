@@ -57,26 +57,29 @@ Set `DISCORD_WEBHOOK_URL=` during load tests to prevent external traffic.
 ## Notification Integrations
 
 - **`/integrations`** is always **global scope** (superadmin only) for workspace defaults.
-- **Per-project overrides and tests** live inside **`/projects/:id?tab=integrations`** (project owner or superadmin).
-- When no DB integration is enabled and `DISCORD_WEBHOOK_URL` is unset, `Notifier::enqueue` short-circuits via an `AtomicBool` (`0` DB queries, `0` queue pressure, `0` drop warnings). The flag refreshes at startup and on every integration write.
+- **Per-project settings and tests** live inside **`/projects/:id?tab=integrations`** (project owner or superadmin).
+- When no project has `enabled = 1` in `project_integrations` and `DISCORD_WEBHOOK_URL` is unset, `Notifier::enqueue` short-circuits via an `AtomicBool` (`0` DB queries, `0` queue pressure, `0` drop warnings). The flag refreshes at startup and on every integration write.
 
-| Provider | Configuration | Delivery |
+| Provider | Global Setting | Delivery |
 | --- | --- | --- |
-| Discord | Webhook URL | Discord-formatted ticket notification (`Created` / `Test`) |
-| Slack | Incoming webhook URL | Slack text message (`Created` / `Test`) |
-| Generic webhook | Endpoint URL | JSON `ticket.created` event (`Created` / `Test`) |
-| Email | Global SMTP + per-project rules & branding | Branded HTML + plain-text email |
+| Discord | Webhook URL | Discord-formatted ticket notification |
+| Slack | Incoming webhook URL | Slack text message |
+| Generic webhook | Endpoint URL | JSON event (`ticket.created`, `ticket.status_changed`, `ticket.deleted`, `ticket.test`) |
+| Email | SMTP connection | Branded HTML + plain-text email |
 
-### Global vs. Project Email Settings
+### Unified Global vs. Project Model (All Providers)
 
-- **Global (`/integrations` → Email):** SMTP connection only (`smtp_host`, `smtp_port`, `tls_mode`, `smtp_username`, `smtp_password`, `from_email`).
-- **Project (`/projects/:id?tab=integrations` → Email):** Owns **notification rules** and **email branding**, whether inheriting global SMTP (`mode: "inherit"`) or using custom SMTP (`mode: "override"`).
+- **Global (`/integrations`):** Connection settings **only** (`webhook_url` or SMTP) — no manual global enable toggle and no status rules. Presence of a non-empty `webhook_url` / `smtp_host` marks a provider **configured** (available for inheritance). Clearing it turns off global inheritance while leaving project overrides working.
+- **Project (`/projects/:id?tab=integrations`):**
+  - **Notifications enabled (`On` / `Off`):** Independent master switch for the project (defaults to **Off**; applies in both **Inherit** and **Override** modes). Legacy `mode: "disabled"` rows are normalized to `inherit` + `Off`.
+  - **Connection source:** **`Inherit from global`** (uses global URL/SMTP) or **`Use project override`** (uses project-specific URL/SMTP).
+  - **Rules & Branding:** Always configured per project, independent of connection source.
 
-| Mode | Email Behavior |
-| --- | --- |
-| Inherit | Uses global SMTP credentials with this project's rules and branding |
-| Override | Uses custom SMTP credentials stored for this project, plus its rules and branding |
-| Disabled | Disables email notifications for this project |
+### Webhook Rules (Discord, Slack, Generic Webhook)
+
+All three shared-channel providers match `Created`, `StatusChanged`, and `Deleted` against **`notify_status_keys`** (a single autocomplete badge list including **`Deleted (on delete)`**). Leaving it empty turns off all channel posts. `Assigned` and `Commented` events are not sent to shared webhook channels; **`Send test`** always runs.
+
+Generic webhook payloads include `event` (`ticket.created`, `ticket.status_changed`, `ticket.deleted`, `ticket.test`), `project`, and `ticket` (including `status_key` and `old_status`).
 
 ### Email Routing Rules
 
@@ -117,17 +120,9 @@ Plaintext `tls_mode: "none"` is only allowed when `smtp_host` is `localhost`, `1
 
 Use a **dedicated, revocable SMTP user** and configure **DKIM + SPF** on your sending domain (merge SPF into your existing `v=spf1` TXT record — never add two) to prevent spoofing and Gmail `via` warnings.
 
-### Project Modes (Discord, Slack, Generic Webhook)
+Superadmins manage global defaults and any project. Project owners manage project overrides, notification rules, and branding. SMTP passwords are stored in the SQLite database (`config_json`), are redacted from API responses (`""`), and are preserved when left blank during an update. Because webhook URLs are not currently filtered by scheme or private-IP range, only grant superadmin or project-owner roles to trusted users.
 
-| Mode | Behavior |
-| --- | --- |
-| Inherit | Use the global provider configuration |
-| Override | Use provider settings stored for the project |
-| Disabled | Do not deliver notifications to this provider |
-
-Superadmins manage global defaults and any project. Project owners manage project overrides, email rules, and branding. SMTP passwords are stored in the SQLite database (`config_json`), are redacted from API responses (`""`), and are preserved when left blank during an update. Because webhook URLs are not currently filtered by scheme or private-IP range, only grant superadmin or project-owner roles to trusted users.
-
-Test notifications can be sent for each provider inside a project's **Integrations** tab (including Email while inheriting global SMTP).
+Test notifications can be sent for every provider inside a project's **Integrations** tab in both **Inherit** and **Override** modes.
 
 ## Issue Export
 

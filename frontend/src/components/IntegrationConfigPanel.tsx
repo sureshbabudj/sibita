@@ -123,7 +123,13 @@ export function IntegrationProviderList({
                       : "bg-secondary text-muted-foreground",
                   )}
                 >
-                  {record?.enabled ? "enabled" : "off"}
+                  {projectMode
+                    ? record?.enabled
+                      ? "on"
+                      : "off"
+                    : record?.enabled
+                      ? "configured"
+                      : "not set"}
                 </span>
               </div>
               <div className="mt-1.5 flex items-center justify-between gap-2 pl-6">
@@ -132,7 +138,7 @@ export function IntegrationProviderList({
                 </span>
                 {projectMode && record && (
                   <span className="shrink-0 rounded-sm border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] capitalize text-muted-foreground">
-                    {record.mode === "inherit" ? "inherit" : record.mode}
+                    {record.mode === "override" ? "override" : "inherit"}
                   </span>
                 )}
               </div>
@@ -165,23 +171,29 @@ export function IntegrationDetailPanel({
   saving: boolean;
   testing?: boolean;
 }) {
-  const [enabled, setEnabled] = useState(record.enabled);
+  const [enabled, setEnabled] = useState(
+    record.mode === "disabled" ? false : record.enabled,
+  );
   const [mode, setMode] = useState<IntegrationMode>(
-    record.mode === "global" ? "inherit" : record.mode,
+    record.mode === "override" ? "override" : "inherit",
   );
   const [config, setConfig] = useState<Record<string, unknown>>(record.config ?? {});
 
   const setConfigValue = (key: string, value: unknown) =>
     setConfig((current) => ({ ...current, [key]: value }));
 
+  const globalConfigured =
+    provider.provider === "email"
+      ? Boolean(String(config.smtp_host ?? "").trim())
+      : Boolean(String(config.webhook_url ?? "").trim());
+
   const patch: IntegrationSavePatch = {
-    enabled,
+    enabled: projectMode ? enabled : globalConfigured,
     mode: projectMode ? mode : "global",
     config,
   };
 
   const inherited = projectMode && mode === "inherit";
-  const disabledForProject = projectMode && mode === "disabled";
   const Icon = provider.icon;
 
   return (
@@ -196,8 +208,18 @@ export function IntegrationDetailPanel({
           <span className="font-mono text-xs text-muted-foreground">
             provider: {provider.provider}
           </span>
-          <Badge variant={enabled && !disabledForProject ? "default" : "outline"}>
-            {disabledForProject ? "disabled" : enabled ? "enabled" : "off"}
+          <Badge
+            variant={
+              (projectMode ? enabled : globalConfigured) ? "default" : "outline"
+            }
+          >
+            {projectMode
+              ? enabled
+                ? "on"
+                : "off"
+              : globalConfigured
+                ? "configured"
+                : "not set"}
           </Badge>
         </div>
 
@@ -208,11 +230,7 @@ export function IntegrationDetailPanel({
               variant="outline"
               size="sm"
               className="gap-1.5"
-              disabled={
-                testing ||
-                disabledForProject ||
-                (inherited && provider.provider !== "email")
-              }
+              disabled={testing}
               onClick={() => onTest(patch)}
             >
               <SendIcon className="size-3.5" aria-hidden />
@@ -244,25 +262,58 @@ export function IntegrationDetailPanel({
 
           <div className="space-y-4">
             {projectMode && (
-              <div className="space-y-1.5">
-                <Label>Behavior</Label>
-                <Select
-                  value={mode}
-                  onValueChange={(value) => setMode(value as IntegrationMode)}
-                >
-                  <SelectTrigger
-                    aria-label={`${provider.label} behavior`}
-                    className="max-w-xs"
+              <>
+                <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-3.5 py-2.5">
+                  <div>
+                    <p className="text-sm font-medium text-foreground">
+                      Notifications enabled
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Turn {provider.label} notifications on or off for this
+                      project (applies in both Inherit and Override).
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={enabled ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setEnabled((current) => !current)}
                   >
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="inherit">Inherit from global</SelectItem>
-                    <SelectItem value="override">Use project override</SelectItem>
-                    <SelectItem value="disabled">Disable for this project</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                    {enabled ? "On" : "Off"}
+                  </Button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label>Connection source</Label>
+                  <Select
+                    value={mode}
+                    onValueChange={(value) => setMode(value as IntegrationMode)}
+                  >
+                    <SelectTrigger
+                      aria-label={`${provider.label} behavior`}
+                      className="max-w-xs"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="inherit">
+                        Inherit from global
+                      </SelectItem>
+                      <SelectItem value="override">
+                        Use project override
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
+
+            {!projectMode && (
+              <p className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
+                Leaving {provider.provider === "email" ? "SMTP host" : "webhook URL"}{" "}
+                empty disables global inheritance. Projects using their own
+                override keep working.
+              </p>
             )}
 
             {inherited && (
@@ -276,41 +327,17 @@ export function IntegrationDetailPanel({
                   </>
                 ) : (
                   <>
-                    This project inherits global {provider.label} defaults.
-                    Switch behavior to <strong>Use project override</strong> to
-                    customize credentials or send a test notification.
+                    The {provider.label} webhook URL is inherited from global
+                    defaults. Configure which statuses trigger posts below, or
+                    switch to <strong>Use project override</strong> for a custom
+                    endpoint.
                   </>
                 )}
               </p>
             )}
 
-            {disabledForProject && (
-              <p className="rounded-md border border-border bg-secondary/40 px-3 py-2 text-xs text-muted-foreground">
-                {provider.label} notifications are disabled for this project.
-              </p>
-            )}
-
-            {!inherited && !disabledForProject && (
+            {!inherited && (
               <>
-                <div className="flex items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-3.5 py-2.5">
-                  <div>
-                    <p className="text-sm font-medium text-foreground">Enabled</p>
-                    <p className="text-xs text-muted-foreground">
-                      {projectMode
-                        ? "Deliver notifications for this project."
-                        : "Deliver notifications globally unless a project overrides it."}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant={enabled ? "default" : "outline"}
-                    size="sm"
-                    onClick={() => setEnabled((current) => !current)}
-                  >
-                    {enabled ? "On" : "Off"}
-                  </Button>
-                </div>
-
                 {(provider.provider === "discord" ||
                   provider.provider === "slack" ||
                   provider.provider === "webhook") && (
@@ -439,7 +466,15 @@ export function IntegrationDetailPanel({
           </div>
         </section>
 
-        {provider.provider === "email" && projectMode && !disabledForProject && (
+        {provider.provider !== "email" && projectMode && (
+          <WebhookEventRulesSection
+            config={config}
+            project={project}
+            setConfigValue={setConfigValue}
+          />
+        )}
+
+        {provider.provider === "email" && projectMode && (
           <>
             <EmailRulesSection
               config={config}
@@ -754,6 +789,186 @@ function MemberMultiCombobox({
         </PopoverContent>
       </Popover>
     </div>
+  );
+}
+
+const FALLBACK_STATUS_SUGGESTIONS = [
+  { key: "new", name: "New" },
+  { key: "in_progress", name: "In Progress" },
+  { key: "review", name: "Review" },
+  { key: "done", name: "Done" },
+  { key: "rejected", name: "Rejected" },
+];
+
+function StatusBadgeAutocomplete({
+  statuses,
+  selectedKeys,
+  onChange,
+}: {
+  statuses: { key: string; name: string }[];
+  selectedKeys: string[];
+  onChange: (nextKeys: string[]) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [open, setOpen] = useState(false);
+
+  const labelByKey = new Map<string, string>();
+  for (const s of statuses) labelByKey.set(s.key.toLowerCase(), s.name);
+
+  const addKey = (raw: string) => {
+    const key = raw.trim().toLowerCase().replace(/\s+/g, "_");
+    if (!key) return;
+    if (!selectedKeys.includes(key)) {
+      onChange([...selectedKeys, key]);
+    }
+    setQuery("");
+  };
+
+  const removeKey = (key: string) => {
+    onChange(selectedKeys.filter((k) => k !== key));
+  };
+
+  const q = query.trim().toLowerCase();
+  const suggestions = statuses.filter((s) => {
+    const key = s.key.toLowerCase();
+    if (selectedKeys.includes(key)) return false;
+    if (!q) return true;
+    return key.includes(q) || s.name.toLowerCase().includes(q);
+  });
+
+  return (
+    <Popover open={open && suggestions.length > 0} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <div
+          onClick={() => setOpen(true)}
+          className="flex min-h-9 w-full flex-wrap items-center gap-1.5 rounded-md border border-input bg-background px-2.5 py-1.5 shadow-2xs focus-within:border-ring focus-within:ring-1 focus-within:ring-ring/40"
+        >
+          {selectedKeys.map((key) => (
+            <Badge
+              key={key}
+              variant="primary"
+              className="gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+            >
+              {labelByKey.get(key) ?? key}
+              <button
+                type="button"
+                aria-label={`Remove status ${labelByKey.get(key) ?? key}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  removeKey(key);
+                }}
+                className="rounded-full p-0.5 hover:bg-primary/15"
+              >
+                <XIcon className="size-2.5" aria-hidden />
+              </button>
+            </Badge>
+          ))}
+          <input
+            type="text"
+            value={query}
+            onFocus={() => setOpen(true)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setOpen(true);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === ",") {
+                e.preventDefault();
+                if (suggestions.length > 0 && q) {
+                  addKey(suggestions[0].key);
+                } else if (q) {
+                  addKey(q);
+                }
+              } else if (
+                e.key === "Backspace" &&
+                !query &&
+                selectedKeys.length > 0
+              ) {
+                removeKey(selectedKeys[selectedKeys.length - 1]);
+              } else if (e.key === "Escape") {
+                setOpen(false);
+              }
+            }}
+            placeholder={
+              selectedKeys.length === 0
+                ? "Type status name to add…"
+                : "Add another…"
+            }
+            className="min-w-36 flex-1 bg-transparent text-xs text-foreground outline-none placeholder:text-muted-foreground"
+          />
+        </div>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        className="max-h-56 w-[var(--radix-popover-trigger-width)] overflow-y-auto p-1"
+      >
+        <div role="listbox" aria-label="Status suggestions">
+          {suggestions.map((s) => (
+            <button
+              key={s.key}
+              type="button"
+              role="option"
+              aria-selected="false"
+              onMouseDown={(e) => {
+                e.preventDefault();
+                addKey(s.key);
+              }}
+              className="flex w-full items-center justify-between rounded px-2.5 py-1.5 text-left text-xs text-foreground transition-colors hover:bg-secondary"
+            >
+              <span className="font-medium">{s.name}</span>
+              <span className="font-mono text-[11px] text-muted-foreground">
+                {s.key}
+              </span>
+            </button>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function WebhookEventRulesSection({
+  config,
+  project,
+  setConfigValue,
+}: {
+  config: Record<string, unknown>;
+  project?: ProjectRecord;
+  setConfigValue: (key: string, value: unknown) => void;
+}) {
+  const selectedKeys = Array.isArray(config.notify_status_keys)
+    ? config.notify_status_keys
+        .map((k) => String(k).trim().toLowerCase())
+        .filter(Boolean)
+    : [];
+  const baseStatuses =
+    project && project.statuses.length > 0
+      ? project.statuses.map((s) => ({ key: s.key, name: s.name }))
+      : FALLBACK_STATUS_SUGGESTIONS;
+  const hasDeleted = baseStatuses.some((s) => s.key.toLowerCase() === "deleted");
+  const statuses = hasDeleted
+    ? baseStatuses
+    : [...baseStatuses, { key: "deleted", name: "Deleted (on delete)" }];
+
+  return (
+    <section className="space-y-4 rounded-lg border border-border bg-card p-5 shadow-2xs">
+      <div>
+        <h3 className="text-sm font-semibold text-foreground">
+          Statuses to notify
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          Applies when an issue is created in, moved to, or deleted with a
+          matching status. Leave empty to turn off all channel posts.
+        </p>
+      </div>
+
+      <StatusBadgeAutocomplete
+        statuses={statuses}
+        selectedKeys={selectedKeys}
+        onChange={(keys) => setConfigValue("notify_status_keys", keys)}
+      />
+    </section>
   );
 }
 

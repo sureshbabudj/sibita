@@ -243,7 +243,7 @@ export function ProjectDetailPage({
             [
               ["general", "General", Settings2Icon],
               ["users", "Users", UsersIcon],
-              ["kinds", "Global kinds", TagIcon],
+              ["kinds", "Kinds", TagIcon],
               ["statuses", "Swimlanes", CircleDotIcon],
               ["integrations", "Integrations", CableIcon],
             ] as const
@@ -295,9 +295,11 @@ export function ProjectDetailPage({
 
       {tab === "kinds" && (
         <KindsTab
-          key={`${project.id}-${project.global_kind_ids.join(",")}`}
+          key={`${project.id}-${project.global_kind_ids.join(",")}-${project.kinds.map((k) => k.id).join(",")}`}
           project={project}
+          projectTickets={projectTickets}
           globalKinds={globalKinds}
+          canManage={canManageIntegrations}
           run={run}
         />
       )}
@@ -414,56 +416,181 @@ function GeneralTab({
 
 function KindsTab({
   project,
+  projectTickets,
   globalKinds,
+  canManage,
   run,
 }: {
   project: ProjectRecord;
+  projectTickets: Ticket[];
   globalKinds: KindRecord[];
+  canManage: boolean;
   run: (fn: () => Promise<unknown>, okMsg: string) => Promise<boolean>;
 }) {
   const [selectedGlobals, setSelectedGlobals] = useState<number[]>(
     project.global_kind_ids,
   );
-  const localKindsCount = project.kinds.filter((k) => k.scope === "project").length;
-  const validGlobals = selectedGlobals.length + localKindsCount >= 1;
+  const localKinds = project.kinds.filter((k) => k.scope === "project");
+  const validGlobals = selectedGlobals.length + localKinds.length >= 1;
+  const totalKinds = project.kinds.length;
 
   return (
-    <section className="max-w-3xl space-y-4 rounded-lg border border-border bg-card p-6 shadow-2xs">
-      <div>
-        <h3 className="text-sm font-semibold text-foreground">Enabled global kinds</h3>
-        <p className="text-xs text-muted-foreground">
-          Choose which global kinds are available in {project.name}. Project-local
-          kinds ({localKindsCount}) are managed on the Kinds screen.
-        </p>
-      </div>
-      <GlobalKindsPicker
-        globalKinds={globalKinds}
-        selectedIds={selectedGlobals}
-        onChange={setSelectedGlobals}
-      />
-      {!validGlobals && (
-        <p className="text-xs text-destructive">
-          Select at least 1 global kind or keep a project-specific kind.
-        </p>
-      )}
-      <div className="flex justify-end border-t border-border pt-4">
-        <Button
-          size="sm"
-          disabled={!validGlobals}
-          onClick={() =>
-            void run(
-              () =>
-                api.updateProject(project.id, {
-                  global_kind_ids: selectedGlobals,
-                }),
-              "Global kinds updated.",
-            )
-          }
-        >
-          Save kinds
-        </Button>
-      </div>
-    </section>
+    <div className="max-w-3xl space-y-5">
+      <section className="space-y-4 rounded-lg border border-border bg-card p-6 shadow-2xs">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">
+            Enabled global kinds
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            Choose which global kinds are available in {project.name}.
+          </p>
+        </div>
+        <GlobalKindsPicker
+          globalKinds={globalKinds}
+          selectedIds={selectedGlobals}
+          onChange={setSelectedGlobals}
+        />
+        {!validGlobals && (
+          <p className="text-xs text-destructive">
+            Select at least 1 global kind or keep a project-specific kind.
+          </p>
+        )}
+        <div className="flex justify-end border-t border-border pt-4">
+          <Button
+            size="sm"
+            disabled={!validGlobals}
+            onClick={() =>
+              void run(
+                () =>
+                  api.updateProject(project.id, {
+                    global_kind_ids: selectedGlobals,
+                  }),
+                "Global kinds updated.",
+              )
+            }
+          >
+            Save kinds
+          </Button>
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-lg border border-border bg-card shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-6 py-4">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              Project-local kinds
+              <span className="ml-2 rounded-full bg-secondary px-1.5 py-0.5 font-mono text-[10px] font-medium text-muted-foreground">
+                {localKinds.length}
+              </span>
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Kinds created specifically for {project.name}. Cannot be deleted
+              while assigned to issues or if it is the last remaining kind.
+            </p>
+          </div>
+          <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+            <Link to={`/kinds?project_id=${project.id}`}>Manage in Kinds</Link>
+          </Button>
+        </div>
+
+        {localKinds.length === 0 ? (
+          <div className="px-6 py-8 text-center text-xs text-muted-foreground">
+            No project-local kinds configured for {project.name}.
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {localKinds.map((kind) => {
+              const issueCount = projectTickets.filter(
+                (t) => t.kind_id === kind.id,
+              ).length;
+              const isLastKind = totalKinds <= 1;
+              const blockedReason = !canManage
+                ? "Only project owners can delete kinds"
+                : issueCount > 0
+                  ? `Cannot delete: assigned to ${issueCount} issue${issueCount === 1 ? "" : "s"}`
+                  : isLastKind
+                    ? "Project must keep at least 1 kind"
+                    : null;
+
+              return (
+                <li
+                  key={kind.id}
+                  className="flex items-center justify-between gap-3 px-6 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-medium text-foreground">
+                        {kind.name}
+                      </span>
+                      <span className="rounded bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
+                        {kind.key}
+                      </span>
+                      <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-medium text-primary">
+                        local
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {issueCount} issue{issueCount === 1 ? "" : "s"}
+                    </p>
+                  </div>
+
+                  {blockedReason ? (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      disabled
+                      title={blockedReason}
+                      aria-label={`Delete kind ${kind.name}`}
+                      className="size-8 text-muted-foreground opacity-40"
+                    >
+                      <Trash2Icon className="size-3.5" aria-hidden />
+                    </Button>
+                  ) : (
+                    <AlertDialog>
+                      <AlertDialogTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title={`Delete ${kind.name}`}
+                          aria-label={`Delete kind ${kind.name}`}
+                          className="size-8 text-muted-foreground hover:bg-alert-soft hover:text-destructive"
+                        >
+                          <Trash2Icon className="size-3.5" aria-hidden />
+                        </Button>
+                      </AlertDialogTrigger>
+                      <AlertDialogContent>
+                        <AlertDialogTitle>Delete {kind.name}?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This permanently deletes the local kind{" "}
+                          <span className="font-mono">{kind.key}</span> from{" "}
+                          {project.name}. Deletion is blocked by the server if
+                          any issues use it.
+                        </AlertDialogDescription>
+                        <AlertDialogFooter>
+                          <AlertDialogCancel asChild>
+                            <Button variant="outline">Cancel</Button>
+                          </AlertDialogCancel>
+                          <AlertDialogActionDanger
+                            onClick={() =>
+                              void run(
+                                () => api.deleteProjectKind(project.id, kind.id),
+                                `Deleted kind ${kind.name}.`,
+                              )
+                            }
+                          >
+                            Delete kind
+                          </AlertDialogActionDanger>
+                        </AlertDialogFooter>
+                      </AlertDialogContent>
+                    </AlertDialog>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 

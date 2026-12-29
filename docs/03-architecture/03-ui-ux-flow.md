@@ -42,10 +42,10 @@ Clicking an issue title opens the slide-over. Clicking the issue ID navigates to
 ## Project Workflow
 
 1. Create or select a project.
-2. Enable global kinds and add project-local kinds.
+2. Manage global and project-local kinds (including deleting unused local kinds) in `/projects/:id?tab=kinds`.
 3. Configure enabled statuses and unique weights.
 4. Manage project members from `/projects/:id?tab=users` (reusing the **Add existing user** and **Invite link** slide-over sheets from Team & Access) with owner, editor, or viewer roles.
-5. Configure shared SMTP in `/integrations`, then set per-project email `status_rules` (including **Deleted**), comment/`@mention` toggles, and branding in `/projects/:id?tab=integrations`.
+5. Configure shared webhook URLs and SMTP defaults in `/integrations`, then turn providers **On** and set per-project status rules (including **Deleted**), comment/`@mention` toggles, and email branding in `/projects/:id?tab=integrations`.
 6. Create, import, or ingest issues.
 
 ## Role Matrix

@@ -47,6 +47,97 @@ struct CurrentTicketMeta {
     description: String,
 }
 
+#[derive(serde::Serialize)]
+pub struct ProjectOpenCount {
+    pub project_id: i64,
+    pub open: i64,
+}
+
+#[derive(serde::Serialize)]
+pub struct TicketCounts {
+    pub all: i64,
+    pub triage: i64,
+    pub mine: i64,
+    pub open_by_project: Vec<ProjectOpenCount>,
+}
+
+pub async fn get_ticket_counts(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<ListParams>,
+) -> Result<Json<TicketCounts>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+
+    if let Some(project_id) = params.project_id {
+        require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
+    }
+
+    let mut qb = QueryBuilder::new(
+        "SELECT COUNT(*) AS total,
+                COALESCE(SUM(CASE WHEN LOWER(s.key) IN ('new', 'backlog', 'waitlist') THEN 1 ELSE 0 END), 0) AS triage,
+                COALESCE(SUM(CASE WHEN t.assignee_id = ",
+    );
+    qb.push_bind(user.id).push(
+        " THEN 1 ELSE 0 END), 0) AS mine
+         FROM tickets t
+         JOIN statuses s ON s.id = t.status_id
+         WHERE 1=1",
+    );
+
+    if let Some(project_id) = params.project_id {
+        qb.push(" AND t.project_id = ").push_bind(project_id);
+    } else if !user.is_superadmin {
+        qb.push(" AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ")
+            .push_bind(user.id)
+            .push(")");
+    }
+    if let Some(kind_id) = params.kind_id {
+        qb.push(" AND t.kind_id = ").push_bind(kind_id);
+    }
+    if let Some(status_id) = params.status_id {
+        qb.push(" AND t.status_id = ").push_bind(status_id);
+    }
+    if let Some(priority) = params.priority {
+        qb.push(" AND t.priority = ").push_bind(priority);
+    }
+
+    let (all, triage, mine): (i64, i64, i64) = qb
+        .build_query_as()
+        .fetch_one(&state.read_db)
+        .await?;
+
+    let mut pqb = QueryBuilder::new(
+        "SELECT t.project_id,
+                COALESCE(SUM(CASE WHEN LOWER(s.key) != 'done' THEN 1 ELSE 0 END), 0) AS open
+         FROM tickets t
+         JOIN statuses s ON s.id = t.status_id
+         WHERE 1=1",
+    );
+    if let Some(project_id) = params.project_id {
+        pqb.push(" AND t.project_id = ").push_bind(project_id);
+    } else if !user.is_superadmin {
+        pqb.push(" AND t.project_id IN (SELECT project_id FROM project_members WHERE user_id = ")
+            .push_bind(user.id)
+            .push(")");
+    }
+    pqb.push(" GROUP BY t.project_id");
+    let open_rows: Vec<(i64, i64)> = pqb
+        .build_query_as()
+        .fetch_all(&state.read_db)
+        .await?;
+    let open_by_project = open_rows
+        .into_iter()
+        .map(|(project_id, open)| ProjectOpenCount { project_id, open })
+        .collect();
+
+    Ok(Json(TicketCounts {
+        all,
+        triage,
+        mine,
+        open_by_project,
+    }))
+}
+
 pub async fn list_tickets(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -78,6 +169,9 @@ pub async fn list_tickets(
     }
     if let Some(priority) = params.priority {
         qb.push(" AND t.priority = ").push_bind(priority);
+    }
+    if let Some(assignee_id) = params.assignee_id {
+        qb.push(" AND t.assignee_id = ").push_bind(assignee_id);
     }
     if let Some(before_id) = params.before_id {
         qb.push(" AND t.id < ").push_bind(before_id);
