@@ -76,7 +76,7 @@ Every cookie-authenticated mutation verifies `Origin` against the exact configur
 `POST /ingest` is the only cross-origin API route. It:
 
 - Requires `Content-Type: application/json`.
-- Requires `x-app-key`.
+- Requires `x-app-key`: a key of the target project, or the optional `APP_INGEST_KEY`.
 - Allows `POST` and `OPTIONS`.
 - Uses no browser credentials.
 
@@ -126,12 +126,15 @@ Passwords, session tokens, invitation tokens, and cookie values must not be writ
 
 | Secret | Handling |
 | --- | --- |
-| `APP_INGEST_KEY` | Generate a long random value; rotate external clients together |
+| Project ingest keys | Rotate under **Project → Ingest keys**: create the new key, update apps, revoke the old one. Revoke at once if leaked |
+| `APP_INGEST_KEY` | Optional and valid for every project; unset it once apps use project keys |
 | `DISCORD_WEBHOOK_URL` | Legacy fallback; leave empty if using `/integrations` and keep out of logs/source control |
 | `BOOTSTRAP_ADMIN_*` | Set all three only when `users` is empty; remove all three together after first boot |
 | SMTP credentials | Use dedicated revocable accounts; `smtp_password` is stored in SQLite `config_json` (protect `/data` and backups) |
 | Session cookies | Never log `Cookie` or `Set-Cookie` headers |
 | Invitations & resets | Raw tokens occur only in URL `#<token>` fragments, emailed links, and redemption requests; never stored or logged in plaintext |
+
+Project ingest keys are stored in plain text in SQLite so owners can reveal and copy them, so protect the database file and its backups. They can only submit issues to their own project. Creating and revoking keys is audited.
 
 ## Outbound Integration Security
 

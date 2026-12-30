@@ -29,7 +29,7 @@ docker run -d \
   sibita
 ```
 
-`--memory=128m` leaves comfortable headroom; the image is verified down to `80 MiB` / `1 CPU` (`./deploy.sh` uses that limit).
+`--memory=128m` leaves comfortable headroom; the image is load tested at `80 MiB` / `1 CPU` (`./deploy.sh` uses that memory limit with `0.5` CPU).
 
 Bind the container to loopback and place a TLS reverse proxy in front of it. The repository also includes `docker-compose.yml` for the published image with the same limits and volume. Copy `.env.example` to `.env`, fill in the required values, then run `docker compose up -d`. After first boot, remove `BOOTSTRAP_ADMIN_*` from `.env` and run `docker compose up -d --force-recreate`.
 
@@ -59,7 +59,7 @@ tickets.example.com {
 | HTTPS | Enabled through reverse proxy or platform edge |
 | Session cookie | `COOKIE_SECURE=true` |
 | Allowed origin | Exact public origin only |
-| Ingest key | Long random secret |
+| Ingest keys | Generate per project after sign-in; leave `APP_INGEST_KEY` unset |
 | Database volume | `/data` persisted |
 | Disk monitoring | Alert before SQLite volume exhaustion |
 | Backup | Automated online backup |

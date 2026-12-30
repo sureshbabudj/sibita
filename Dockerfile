@@ -6,6 +6,7 @@ WORKDIR /app/frontend
 COPY frontend/package*.json ./
 RUN npm ci
 COPY docs/ /app/docs/
+COPY CONTRIBUTING.md SECURITY.md /app/
 COPY frontend/ ./
 RUN npm run build
 
@@ -22,7 +23,7 @@ COPY backend/migrations ./migrations
 COPY --from=frontend-builder /app/frontend/build ./frontend_dist
 RUN touch src/lib.rs src/main.rs && cargo build --release --locked --bin sibita
 
-# Stage 3: Ultra-minimal Runtime Image (<15 MB)
+# Stage 3: Ultra-minimal Runtime Image (~15 MB)
 FROM gcr.io/distroless/static-debian12
 WORKDIR /app
 COPY --from=backend-builder /app/backend/target/release/sibita /app/sibita

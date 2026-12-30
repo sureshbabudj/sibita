@@ -120,14 +120,28 @@ Invitation redemption routes:
 | `status_id` | integer | Restrict to status |
 | `assignee_id` | integer | Restrict to assigned user |
 | `priority` | `low`, `normal`, `high` | Restrict to priority |
-| `before_id` | integer | Cursor-based backward pagination |
+| `q` | text | Every word (up to 5) must appear in the title, description, reporter name or email, or labels. A number also matches the ID; `#42` matches only ID 42. Case-insensitive for ASCII |
+| `before_id` | integer | Only IDs lower than this |
 | `limit` | integer | 1 to `max_list_limit` (default 500) rows |
+| `sort` | `priority` (default), `newest`, `oldest`, `project` | Result order. With `before_id` and no `sort`, the order is `newest` |
+| `view` | `triage` | Only issues in New, Backlog, or Waitlist |
+| `cursor` | text | Next page: the `x-next-cursor` value from the previous response, with the same parameters |
 
-The default limit matches `max_list_limit` from global settings (`500`). Results are ordered by priority rank and descending ticket ID.
+To page, send `sort`; when more results exist, the response has an `x-next-cursor` header. `GET /api/tickets/counts` accepts the same filters. `GET /api/tickets/assignees` (optional `project_id`) lists the members of your visible projects for the assignee filter.
+
+The default limit matches `max_list_limit` from global settings (`500`). Without `sort`, results are ordered by priority rank and descending ticket ID.
 
 ## Public Ingest
 
-`POST /ingest` requires `x-app-key`.
+`POST /ingest` requires `x-app-key`: either a key of the target `project_id`, or the optional instance-wide `APP_INGEST_KEY`.
+
+Project owners manage keys under **Project → Ingest keys**, or through the API:
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/projects/{project_id}/ingest-keys` | List keys, including their values |
+| `POST` | `/api/projects/{project_id}/ingest-keys` | Create a key; a project can hold two |
+| `DELETE` | `/api/projects/{project_id}/ingest-keys/{key_id}` | Revoke a key |
 
 ```json
 {

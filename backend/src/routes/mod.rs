@@ -1,6 +1,7 @@
 pub mod auth;
 pub mod health;
 pub mod ingest;
+pub mod ingest_keys;
 pub mod integrations;
 pub mod invitations;
 pub mod kinds;

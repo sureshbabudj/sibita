@@ -22,7 +22,7 @@ impl std::fmt::Debug for BootstrapAdmin {
 pub struct Config {
     pub database_url: String,
     pub discord_webhook: Option<Url>,
-    pub app_ingest_key: String,
+    pub app_ingest_key: Option<String>,
     pub retention_days: Option<u32>,
     pub audit_retention_days: Option<u32>,
     pub cookie_secure: bool,
@@ -41,7 +41,10 @@ impl Config {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "sqlite:tickets.db?mode=rwc".into());
 
-        let app_ingest_key = required_secret("APP_INGEST_KEY")?;
+        let app_ingest_key = env::var("APP_INGEST_KEY")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         let discord_webhook = optional_webhook_url()?;
         let retention_days = optional_days("TICKET_RETENTION_DAYS", None)?;
         let audit_retention_days = optional_days("AUDIT_RETENTION_DAYS", Some(90))?;
@@ -98,15 +101,6 @@ fn optional_bootstrap_admin() -> Result<Option<BootstrapAdmin>, String> {
                 .into(),
         ),
     }
-}
-
-fn required_secret(name: &str) -> Result<String, String> {
-    let val = env::var(name).map_err(|_| format!("{name} must be set"))?;
-    let trimmed = val.trim();
-    if trimmed.is_empty() {
-        return Err(format!("{name} must not be empty"));
-    }
-    Ok(trimmed.to_string())
 }
 
 fn env_bool(name: &str, default: bool) -> bool {

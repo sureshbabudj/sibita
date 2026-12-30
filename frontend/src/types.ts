@@ -314,3 +314,16 @@ export function slugifyKey(name: string): string {
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_+|_+$/g, "");
 }
+
+export interface IngestKey {
+  id: number;
+  secret: string;
+  created_at: string;
+  last_used_at: string | null;
+}
+
+export interface TicketPage {
+  items: Ticket[];
+  /** Cursor for the following page, or null on the last one. */
+  next: string | null;
+}

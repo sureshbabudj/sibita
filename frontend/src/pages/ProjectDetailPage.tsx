@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   CableIcon,
   CircleDotIcon,
+  KeyRoundIcon,
   Settings2Icon,
   TagIcon,
   Trash2Icon,
@@ -19,6 +20,7 @@ import {
   IntegrationSplitSkeleton,
   type IntegrationSavePatch,
 } from "@/components/IntegrationConfigPanel";
+import { ProjectIngestKeys } from "@/components/ProjectIngestKeys";
 import { ProjectFolderIcon } from "@/components/ProjectFolderIcon";
 import { AssignedUsersSection } from "@/components/ProjectMemberSheets";
 import {
@@ -52,14 +54,21 @@ import type {
   Ticket,
 } from "@/types";
 
-type ProjectTab = "general" | "users" | "kinds" | "statuses" | "integrations";
+type ProjectTab =
+  | "general"
+  | "users"
+  | "kinds"
+  | "statuses"
+  | "integrations"
+  | "ingest-keys";
 
 function parseTab(raw: string | null): ProjectTab {
   if (
     raw === "users" ||
     raw === "kinds" ||
     raw === "statuses" ||
-    raw === "integrations"
+    raw === "integrations" ||
+    raw === "ingest-keys"
   ) {
     return raw;
   }
@@ -244,6 +253,7 @@ export function ProjectDetailPage({
               ["kinds", "Kinds", TagIcon],
               ["statuses", "Swimlanes", CircleDotIcon],
               ["integrations", "Integrations", CableIcon],
+              ["ingest-keys", "Ingest keys", KeyRoundIcon],
             ] as const
           ).map(([key, label, Icon]) => {
             const active = tab === key;
@@ -313,6 +323,10 @@ export function ProjectDetailPage({
 
       {tab === "integrations" && (
         <ProjectIntegrationsTab project={project} canManage={canManageIntegrations} />
+      )}
+
+      {tab === "ingest-keys" && (
+        <ProjectIngestKeys project={project} canManage={canManageIntegrations} />
       )}
     </div>
   );

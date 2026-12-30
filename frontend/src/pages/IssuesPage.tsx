@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ArrowUpDownIcon,
   Columns3Icon,
@@ -17,11 +23,12 @@ import {
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { AssigneeFilter } from "@/components/AssigneeFilter";
+import { FilterSelect } from "@/components/FilterSelect";
 import { RichTextEditor, RichTextViewer } from "@/components/RichTextEditor";
 import { TicketSheet } from "@/components/TicketSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -31,28 +38,25 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useDebounced } from "@/hooks/useDebounced";
 import { ApiError, api } from "@/lib/api";
 import { priorityLabel } from "@/lib/constants";
-import { formatTimestamp } from "@/lib/tickets";
+import { cachedTickets, formatTimestamp } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
   AuthUser,
   KindRecord,
   ProjectRecord,
   StatusRecord,
-  Ticket,
   TicketPatch,
   TicketPriority,
 } from "@/types";
 
+const PAGE_SIZE = 100;
+
 type SortKey = "priority" | "newest" | "oldest" | "project";
 type SmartView = "all" | "triage" | "mine";
 type IssueLayout = "table" | "triage";
-
-function isTriageTicket(t: Ticket): boolean {
-  const k = t.status_key.toLowerCase();
-  return k === "new" || k === "backlog" || k === "waitlist";
-}
 
 function priorityDotClass(p: string): string {
   if (p === "high") return "bg-danger-fg";
@@ -107,7 +111,9 @@ export function IssuesPage({
   const kindFilter = params.get("kind_id") ?? "all";
   const statusFilter = params.get("status_id") ?? "all";
   const priorityFilter = params.get("priority") ?? "all";
+  const assigneeFilter = params.get("assignee_id") ?? "all";
   const query = params.get("q") ?? "";
+  const search = useDebounced(query.trim());
 
   const [sortBy, setSortBy] = useState<SortKey>("priority");
   const [smartView, setSmartView] = useState<SmartView>("all");
@@ -126,8 +132,10 @@ export function IssuesPage({
     if (key === "project_id") {
       next.delete("kind_id");
       next.delete("status_id");
+      next.delete("assignee_id");
     }
-    setParams(next);
+    // Typing should not add a history entry per keystroke.
+    setParams(next, { replace: key === "q" });
   };
 
   const clearAll = () => setParams({});
@@ -137,21 +145,33 @@ export function IssuesPage({
   const parsedStatusId = statusFilter !== "all" ? Number(statusFilter) : null;
   const parsedPriority = priorityFilter !== "all" ? priorityFilter : null;
 
-  const ticketsQuery = useQuery({
-    queryKey: [
-      "tickets",
-      parsedProjectId,
-      parsedKindId,
-      parsedStatusId,
-      parsedPriority,
-    ],
-    queryFn: () =>
-      api.listTickets({
-        project_id: parsedProjectId,
-        kind_id: parsedKindId,
-        status_id: parsedStatusId,
-        priority: parsedPriority,
-      }),
+  const parsedAssigneeId = assigneeFilter !== "all" ? Number(assigneeFilter) : null;
+  // Appended only when set, so unfiltered counts keep sharing the sidebar's cache entry.
+  const extraKey = search || parsedAssigneeId !== null ? [parsedAssigneeId, search] : [];
+
+  // The server applies the view, filters, and order, so paging covers every issue.
+  const listParams = {
+    project_id: parsedProjectId,
+    kind_id: parsedKindId,
+    status_id: parsedStatusId,
+    priority: parsedPriority,
+    assignee_id: smartView === "mine" ? user.id : parsedAssigneeId,
+    q: search,
+    sort: sortBy,
+    view: smartView === "triage" ? ("triage" as const) : null,
+    limit: PAGE_SIZE,
+  };
+  // "Assigned to me" plus someone else as assignee can never match.
+  const impossible =
+    smartView === "mine" && parsedAssigneeId !== null && parsedAssigneeId !== user.id;
+
+  const ticketsQuery = useInfiniteQuery({
+    queryKey: ["tickets", "list", listParams],
+    queryFn: ({ pageParam }) => api.listTicketPage({ ...listParams, cursor: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+    enabled: !impossible,
+    placeholderData: keepPreviousData,
   });
 
   // Fetch exact SQL counts so pills aren't capped at max_list_limit (500).
@@ -163,6 +183,7 @@ export function IssuesPage({
       parsedKindId,
       parsedStatusId,
       parsedPriority,
+      ...extraKey,
     ],
     queryFn: () =>
       api.getTicketCounts({
@@ -170,27 +191,10 @@ export function IssuesPage({
         kind_id: parsedKindId,
         status_id: parsedStatusId,
         priority: parsedPriority,
+        assignee_id: parsedAssigneeId,
+        q: search,
       }),
-  });
-
-  // Fetch assigned-to-me separately so it is never truncated by the 500-row cap.
-  const mineQuery = useQuery({
-    queryKey: [
-      "tickets",
-      parsedProjectId,
-      parsedKindId,
-      parsedStatusId,
-      parsedPriority,
-      user.id,
-    ],
-    queryFn: () =>
-      api.listTickets({
-        project_id: parsedProjectId,
-        kind_id: parsedKindId,
-        status_id: parsedStatusId,
-        priority: parsedPriority,
-        assignee_id: user.id,
-      }),
+    placeholderData: keepPreviousData,
   });
 
   const allKinds = useMemo(() => {
@@ -216,72 +220,22 @@ export function IssuesPage({
     }));
   }, [projects, globalStatuses, projectFilter]);
 
-  const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
-  const mineTickets = useMemo(() => mineQuery.data ?? [], [mineQuery.data]);
-  const fallbackTriageCount = useMemo(
-    () => allTickets.filter(isTriageTicket).length,
-    [allTickets],
+  const filtered = useMemo(
+    () => (impossible ? [] : cachedTickets(ticketsQuery.data)),
+    [impossible, ticketsQuery.data],
   );
-  const allCount = countsQuery.data?.all ?? allTickets.length;
-  const triageCount = countsQuery.data?.triage ?? fallbackTriageCount;
-  const mineCount = countsQuery.data?.mine ?? mineTickets.length;
+  const allCount = countsQuery.data?.all ?? filtered.length;
+  const triageCount = countsQuery.data?.triage ?? 0;
+  const mineCount = countsQuery.data?.mine ?? 0;
+  const viewCount =
+    smartView === "triage" ? triageCount : smartView === "mine" ? mineCount : allCount;
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    const source = smartView === "mine" ? mineTickets : allTickets;
-    const list = source.filter((t) => {
-      if (smartView === "triage" && !isTriageTicket(t)) return false;
-      if (projectFilter !== "all" && String(t.project_id) !== projectFilter) return false;
-      if (kindFilter !== "all" && String(t.kind_id) !== kindFilter) return false;
-      if (statusFilter !== "all" && String(t.status_id) !== statusFilter) return false;
-      if (priorityFilter !== "all" && t.priority !== priorityFilter) return false;
-      if (q) {
-        const hay = [
-          String(t.id),
-          t.project_name,
-          t.kind_name,
-          t.kind_key,
-          t.status_name,
-          t.status_key,
-          t.name,
-          t.email,
-          t.title,
-          t.description,
-        ];
-        if (!hay.some((v) => v.toLowerCase().includes(q))) return false;
-      }
-      return true;
-    });
-
-    const rank = (p: string) => (p === "high" ? 1 : p === "normal" ? 2 : 3);
-    return [...list].sort((a, b) => {
-      if (sortBy === "newest") return b.id - a.id;
-      if (sortBy === "oldest") return a.id - b.id;
-      if (sortBy === "project") {
-        return a.project_name.localeCompare(b.project_name) || b.id - a.id;
-      }
-      return rank(a.priority) - rank(b.priority) || b.id - a.id;
-    });
-  }, [
-    allTickets,
-    mineTickets,
-    smartView,
-    projectFilter,
-    kindFilter,
-    statusFilter,
-    priorityFilter,
-    query,
-    sortBy,
-  ]);
-
-  const queueTickets = useMemo(() => filtered.slice(0, 100), [filtered]);
+  const queueTickets = filtered;
   const selectedTicket =
     queueTickets.find((t) => t.id === selectedId) ?? queueTickets[0] ?? null;
 
   const editing =
-    editingId !== null
-      ? (allTickets.find((t) => t.id === editingId) ?? null)
-      : null;
+    editingId !== null ? (filtered.find((t) => t.id === editingId) ?? null) : null;
 
   const updateTicket = useMutation({
     mutationFn: ({ id, patch }: { id: number; patch: TicketPatch }) =>
@@ -394,6 +348,10 @@ export function IssuesPage({
       key: "priority",
       label: `Priority: ${priorityLabel(priorityFilter)}`,
     });
+  }
+
+  if (assigneeFilter !== "all") {
+    activeFilters.push({ key: "assignee_id", label: "Assignee filter" });
   }
 
   return (
@@ -511,7 +469,7 @@ export function IssuesPage({
             )}
             {ticketsQuery.isLoading && !countsQuery.data
               ? "Loading…"
-              : `${filtered.length} of ${allCount}`}
+              : `${filtered.length} of ${viewCount}`}
           </span>
         </div>
       </div>
@@ -534,7 +492,7 @@ export function IssuesPage({
               type="search"
               value={query}
               onChange={(e) => setParam("q", e.target.value)}
-              placeholder="Filter issues by text or ID…"
+              placeholder="Search issues by text or ID…"
               aria-label="Filter issues"
               className="h-8 w-full rounded-md border border-ink-700 bg-ink-950/60 pl-8 pr-3 text-xs text-ink-100 placeholder:text-ink-400 focus-visible:border-signal-500 focus-visible:outline-none"
             />
@@ -599,6 +557,11 @@ export function IssuesPage({
                   { value: "normal", label: "Normal" },
                   { value: "low", label: "Low" },
                 ]}
+              />
+              <AssigneeFilter
+                projectId={parsedProjectId}
+                value={assigneeFilter}
+                onChange={(v) => setParam("assignee_id", v)}
               />
               {activeFilters.length > 0 && (
                 <Button
@@ -699,11 +662,10 @@ export function IssuesPage({
               <div className="flex items-center justify-between border-b border-border bg-secondary/45 px-3 py-2 text-[11px] text-muted-foreground">
                 <span>
                   {filtered.length}
-                  {allCount > filtered.length && smartView === "all"
-                    ? ` of ${allCount}`
+                  {viewCount > filtered.length
+                    ? ` of ${viewCount}`
                     : ""}{" "}
                   issue{filtered.length === 1 ? "" : "s"}
-                  {filtered.length > 100 ? " (showing first 100)" : ""}
                 </span>
                 <span className="inline-flex items-center gap-1 font-mono text-[10px]">
                   <kbd className="rounded-sm border border-border bg-card px-1">J</kbd>
@@ -1105,6 +1067,19 @@ export function IssuesPage({
           </div>
         )}
 
+        {ticketsQuery.hasNextPage && !impossible && (
+          <div className="mt-3 flex justify-center">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={ticketsQuery.isFetchingNextPage}
+              onClick={() => void ticketsQuery.fetchNextPage()}
+            >
+              {ticketsQuery.isFetchingNextPage ? "Loading…" : "Load more"}
+            </Button>
+          </div>
+        )}
+
         <Link
           to="/tickets/new"
           className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-md border border-ink-800 px-3 text-xs text-ink-400 transition-colors hover:bg-ink-850 hover:text-ink-100"
@@ -1252,36 +1227,6 @@ function IssuesTableSkeleton() {
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function FilterSelect({
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: { value: string; label: string }[];
-}) {
-  return (
-    <div className="space-y-1">
-      <Label className="text-[11px]">{label}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger aria-label={`Filter by ${label}`} className="h-8 text-xs">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 }

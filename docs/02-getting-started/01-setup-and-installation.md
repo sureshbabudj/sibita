@@ -25,10 +25,9 @@ Sibita can run from Docker or directly as a Rust binary. Docker is the recommend
 cp .env.example .env
 ```
 
-2. Set at least `APP_INGEST_KEY` and configure `DATABASE_URL` for the persistent volume:
+2. Configure `DATABASE_URL` for the persistent volume:
 
 ```dotenv
-APP_INGEST_KEY=replace-with-a-long-random-secret
 DATABASE_URL=sqlite:/data/tickets.db?mode=rwc
 COOKIE_SECURE=true
 ALLOWED_ORIGINS=https://tickets.example.com
@@ -54,7 +53,7 @@ docker run -d \
   sibita
 ```
 
-`--memory=128m` leaves comfortable headroom; the image is verified down to `80 MiB` / `1 CPU` (the limit used by `./deploy.sh`).
+`--memory=128m` leaves comfortable headroom; the image is load tested at `80 MiB` / `1 CPU` (`./deploy.sh` uses that memory limit with `0.5` CPU).
 
 4. Verify:
 
@@ -74,7 +73,7 @@ For the published image, the repository includes `docker-compose.yml` with the s
 
 ```bash
 cp .env.example .env
-# Set APP_INGEST_KEY, ALLOWED_ORIGINS, and the BOOTSTRAP_ADMIN_* values on first boot.
+# Set ALLOWED_ORIGINS and the BOOTSTRAP_ADMIN_* values on first boot.
 docker compose up -d
 ```
 

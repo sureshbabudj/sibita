@@ -11,10 +11,9 @@ This checklist gets a team from an empty database to a usable project.
 
 ## 1. Initialize Configuration
 
-Set a strong ingest key and persistent SQLite path:
+Set a persistent SQLite path and your public origin:
 
 ```dotenv
-APP_INGEST_KEY=replace-with-a-long-random-secret
 DATABASE_URL=sqlite:/data/tickets.db?mode=rwc
 COOKIE_SECURE=true
 ALLOWED_ORIGINS=https://tickets.example.com
@@ -62,6 +61,8 @@ Open **Projects**, then **New project**. Supply:
 
 Global kinds and statuses are seeded by migration `0001_initial.sql`.
 
+Then open the project's **Ingest keys** tab and select **Generate key**.
+
 ## 5. Invite a Team
 
 Open **Team & Access** and create an invitation:
@@ -76,10 +77,14 @@ The raw invitation token is returned once through the API/UI and belongs in the 
 
 ## 6. Submit a Test Issue
 
+Copy the project's key, then use it with that project's ID:
+
 ```bash
+export SIBITA_INGEST_KEY=paste-the-project-key
+
 curl -X POST http://127.0.0.1:8080/ingest \
   -H "Content-Type: application/json" \
-  -H "x-app-key: $APP_INGEST_KEY" \
+  -H "x-app-key: $SIBITA_INGEST_KEY" \
   -d '{
     "project_id": 1,
     "kind_id": 1,

@@ -52,7 +52,7 @@ async fn setup() -> TestEnv {
         write_db: pools.write.clone(),
         read_db: pools.read.clone(),
         notifier: Notifier::disabled(),
-        app_ingest_key: INGEST.into(),
+        app_ingest_key: Some(INGEST.into()),
         cookie_secure: false,
         allowed_origins: vec![ORIGIN.into()],
         trust_proxy_headers: false,
@@ -1196,4 +1196,222 @@ async fn forgot_and_reset_password_flow() {
         .await
         .unwrap();
     assert_eq!(remaining, 0);
+}
+
+#[tokio::test]
+async fn project_ingest_keys_rotate_and_revoke() {
+    let env = setup().await;
+    let kind_id = global_kind_id(&env, "bug").await;
+    let status_id = status_id(&env, "new").await;
+    let mut projects = Vec::new();
+    for name in ["Keys A", "Keys B"] {
+        let id = sqlx::query("INSERT INTO projects (name) VALUES (?)")
+            .bind(name)
+            .execute(&env.pool)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        sqlx::query("INSERT INTO project_global_kinds (project_id, kind_id) VALUES (?, ?)")
+            .bind(id)
+            .bind(kind_id)
+            .execute(&env.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO project_statuses (project_id, status_id, weight) VALUES (?, ?, 0)",
+        )
+        .bind(id)
+        .bind(status_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+        projects.push(id);
+    }
+    let base = format!("/api/projects/{}/ingest-keys", projects[0]);
+    let admin = |method: Method, uri: String| {
+        let env = &env;
+        async move { send_admin(&env.app, &env.admin_cookie, method, &uri, None).await }
+    };
+    let ingest = |key: String, project_id: i64, ip: u8| {
+        let app = env.app.clone();
+        async move {
+            let body = json!({ "project_id": project_id, "kind_id": kind_id, "title": "hi" });
+            let req = Request::builder()
+                .method(Method::POST)
+                .uri("/ingest")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-app-key", key)
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            app.oneshot(req_with_ip(req, ip)).await.unwrap().status()
+        }
+    };
+
+    let anonymous = send(&env.app, Method::GET, &base, None, None, None).await;
+    assert_eq!(anonymous.status(), StatusCode::UNAUTHORIZED);
+
+    for expected in [StatusCode::CREATED, StatusCode::CREATED, StatusCode::CONFLICT] {
+        assert_eq!(admin(Method::POST, base.clone()).await.status(), expected);
+    }
+    let keys = read_json(admin(Method::GET, base.clone()).await).await;
+    let secret = |i: usize| keys[i]["secret"].as_str().unwrap().to_string();
+    let (current, old) = (secret(0), secret(1));
+    assert_ne!(current, old);
+    assert!(keys[0]["last_used_at"].is_null());
+
+    assert_eq!(ingest(current.clone(), projects[0], 21).await, StatusCode::CREATED);
+    assert_eq!(ingest(old.clone(), projects[0], 22).await, StatusCode::CREATED);
+    assert_eq!(
+        ingest(current.clone(), projects[1], 23).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let used = read_json(admin(Method::GET, base.clone()).await).await;
+    assert!(used[0]["last_used_at"].is_string());
+
+    let old_id = keys[1]["id"].as_i64().unwrap();
+    let revoked = admin(Method::DELETE, format!("{base}/{old_id}")).await;
+    assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
+    assert_eq!(ingest(old, projects[0], 24).await, StatusCode::UNAUTHORIZED);
+    assert_eq!(ingest(current, projects[0], 25).await, StatusCode::CREATED);
+}
+
+#[tokio::test]
+async fn ticket_search_and_assignee_filters() {
+    let env = setup().await;
+    let kind_id = global_kind_id(&env, "bug").await;
+    let status_id = status_id(&env, "new").await;
+    let project_id = sqlx::query("INSERT INTO projects (name) VALUES ('Search')")
+        .execute(&env.pool)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES (?, ?, 'owner')")
+        .bind(project_id)
+        .bind(env.admin_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    for (title, assignee) in [
+        ("Crash on Launch", Some(env.admin_id)),
+        ("100% CPU", None),
+        ("Dark mode", None),
+    ] {
+        sqlx::query(
+            "INSERT INTO tickets (project_id, kind_id, status_id, title, assignee_id)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(project_id)
+        .bind(kind_id)
+        .bind(status_id)
+        .bind(title)
+        .bind(assignee)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    }
+    let get = |uri: String| {
+        let env = &env;
+        async move {
+            read_json(send_admin(&env.app, &env.admin_cookie, Method::GET, &uri, None).await).await
+        }
+    };
+    let found = |query: &str| {
+        let rows = get(format!("/api/tickets?{query}"));
+        async move { rows.await.as_array().unwrap().len() }
+    };
+
+    assert_eq!(found("q=launch%20crash").await, 1);
+    assert_eq!(found("q=crash%20dark").await, 0);
+    assert_eq!(found("q=%25").await, 1);
+    assert_eq!(found("q=_").await, 0);
+    assert_eq!(found("q=%232").await, 1);
+    assert_eq!(found(&format!("assignee_id={}", env.admin_id)).await, 1);
+    assert_eq!(get("/api/tickets/counts?q=dark".into()).await["all"], 1);
+    let assignees = get(format!("/api/tickets/assignees?project_id={project_id}")).await;
+    assert_eq!(assignees[0]["username"], "admin");
+}
+
+#[tokio::test]
+async fn ticket_pages_cover_every_row_in_each_order() {
+    let env = setup().await;
+    let kind_id = global_kind_id(&env, "bug").await;
+    let open = status_id(&env, "new").await;
+    let done = status_id(&env, "done").await;
+    let mut projects = Vec::new();
+    for name in ["zeta", "Alpha"] {
+        let id = sqlx::query("INSERT INTO projects (name) VALUES (?)")
+            .bind(name)
+            .execute(&env.pool)
+            .await
+            .unwrap()
+            .last_insert_rowid();
+        projects.push(id);
+    }
+    // Priority deliberately runs against ID order.
+    for i in 0..11_i64 {
+        sqlx::query(
+            "INSERT INTO tickets (project_id, kind_id, status_id, title, priority, priority_rank)
+             VALUES (?, ?, ?, 't', ?, ?)",
+        )
+        .bind(projects[(i % 2) as usize])
+        .bind(kind_id)
+        .bind(if i % 3 == 0 { done } else { open })
+        .bind(["low", "high", "normal"][(i % 3) as usize])
+        .bind([3, 1, 2][(i % 3) as usize])
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    }
+
+    let walk = |query: String| {
+        let env = &env;
+        async move {
+            let mut ids = Vec::new();
+            let mut cursor = String::new();
+            loop {
+                let uri = format!("/api/tickets?{query}&limit=3{cursor}");
+                let resp =
+                    send_admin(&env.app, &env.admin_cookie, Method::GET, &uri, None).await;
+                assert_eq!(resp.status(), StatusCode::OK);
+                let next = resp
+                    .headers()
+                    .get("x-next-cursor")
+                    .map(|v| v.to_str().unwrap().to_string());
+                let rows = read_json(resp).await;
+                ids.extend(rows.as_array().unwrap().iter().map(|t| t["id"].as_i64().unwrap()));
+                match next {
+                    Some(next) => cursor = format!("&cursor={next}"),
+                    None => return ids,
+                }
+            }
+        }
+    };
+
+    for sort in ["priority", "newest", "oldest", "project"] {
+        let paged = walk(format!("sort={sort}")).await;
+        let uri = format!("/api/tickets?sort={sort}");
+        let all = read_json(
+            send_admin(&env.app, &env.admin_cookie, Method::GET, &uri, None).await,
+        )
+        .await;
+        let expected: Vec<i64> = all
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["id"].as_i64().unwrap())
+            .collect();
+        assert_eq!(expected.len(), 11, "{sort}");
+        assert_eq!(paged, expected, "{sort}");
+    }
+    assert_eq!(walk("view=triage&sort=priority".into()).await.len(), 7);
+
+    let bad = send_admin(
+        &env.app,
+        &env.admin_cookie,
+        Method::GET,
+        "/api/tickets?cursor=nope",
+        None,
+    )
+    .await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
 }

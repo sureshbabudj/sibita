@@ -11,7 +11,6 @@ order: 7
 
 | Symptom | Check |
 | --- | --- |
-| `APP_INGEST_KEY must be set` | Set a non-empty ingest key |
 | Invalid Discord URL | Use a valid `https://` URL |
 | Database busy or missing | Verify `DATABASE_URL` and directory permissions |
 | Address already in use | Change `PORT` or stop the conflicting process |
@@ -34,7 +33,8 @@ order: 7
 ## Cross-Origin Ingest Is Rejected
 
 - Send `Content-Type: application/json`.
-- Send `x-app-key` with the exact configured secret.
+- Send `x-app-key` with a key of the target `project_id` (or `APP_INGEST_KEY`, if set).
+- A `401` after rotating means the app still uses a revoked key.
 - Verify the server is reachable through HTTPS.
 - Confirm the public origin is not blocked by the reverse proxy.
 

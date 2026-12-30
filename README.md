@@ -16,13 +16,15 @@ Sibita is a self-hosted issue intake, triage, and project workspace for small te
 | Runtime | Rust + Axum + SQLite |
 | Interface | React + TypeScript + Vite |
 | Platform | Linux AMD64 and ARM64 |
-| Image size | `14.74 MB` unpacked / `3.49 MB` compressed |
-| Verified `80 MiB` / `1 CPU` | Up to `1,425` sustained VUs (`30s`, `74.95 MiB` peak) |
+| Image size | about `15.1 MB` unpacked / `3.76 MB` compressed |
+| Load tested at `80 MiB` / `1 CPU` | About `800 req/s`; `1,000` concurrent users (`30s`, `64 MiB` peak) |
 
 ## Why Sibita
 
 - Accept public waitlist, bug, feedback, and support submissions.
-- Organize work with projects, kinds, weighted statuses, and Kanban swimlanes.
+- Per-project ingest keys that owners can reveal, copy, rotate, and revoke.
+- Organize work with projects, kinds, weighted statuses, and a Kanban board per project.
+- Search and filter by kind, status, priority, and assignee, on the board or across all projects.
 - Manage issues with titles, Markdown descriptions, assignees, labels, comments, work logs, attachments, votes, and watchers.
 - Configure global runtime limits, TTLs, and timeouts live from `/settings` (superadmin), shared SMTP in `/integrations`, and per-project email status/delete/comment/`@mention` rules + branded HTML templates in `/projects/:id?tab=integrations` (plus Discord, Slack, and generic webhooks).
 - Local notification sandbox via `npm run dev:mail` (Mailpit SMTP `:1025` / UI `:8025` + `webhook-tester` `:5175`).
@@ -58,19 +60,18 @@ docker run -d \
   -p 127.0.0.1:8080:8080 \
   -v "$(pwd)/data:/data" \
   -e DATABASE_URL=sqlite:/data/tickets.db?mode=rwc \
-  -e APP_INGEST_KEY="$(openssl rand -hex 24)" \
   -e COOKIE_SECURE=true \
   -e ALLOWED_ORIGINS=https://sibita.example.com \
   -e TRUST_PROXY_HEADERS=false \
   ghcr.io/sureshbabudj/sibita:latest
 ```
 
-`--memory=128m` leaves comfortable headroom for attachments and traffic bursts; the image is tested down to `80 MiB` / `1 CPU` (`./deploy.sh` uses `80m`).
+`--memory=128m` leaves comfortable headroom for attachments and traffic bursts; the image is load tested at `80 MiB` / `1 CPU` (`./deploy.sh` uses `80m` with `0.5` CPU). See [Performance](docs/05-reference/04-performance.md).
 
 Or use the included `docker-compose.yml` with the same limits and volume:
 
 ```bash
-cp .env.example .env   # set APP_INGEST_KEY, ALLOWED_ORIGINS, and first-boot admin values
+cp .env.example .env   # set ALLOWED_ORIGINS and first-boot admin values
 docker compose up -d
 ```
 
@@ -92,7 +93,7 @@ Bootstrap runs only when the `users` table is empty. Remove all three `BOOTSTRAP
 2. Expose port `8080`.
 3. Mount a persistent volume at `/data`.
 4. Set `DATABASE_URL=sqlite:/data/tickets.db?mode=rwc`.
-5. Set a strong `APP_INGEST_KEY`.
+5. After first sign-in, generate an ingest key under **Project → Ingest keys**. `APP_INGEST_KEY` is an optional instance-wide key.
 6. Set `COOKIE_SECURE=true`.
 7. Set `ALLOWED_ORIGINS` to the exact public HTTPS origin.
 8. Configure the reverse proxy health check as `GET /health`.
@@ -102,7 +103,6 @@ Example environment:
 
 ```dotenv
 DATABASE_URL=sqlite:/data/tickets.db?mode=rwc
-APP_INGEST_KEY=replace-with-a-long-random-secret
 COOKIE_SECURE=true
 ALLOWED_ORIGINS=https://sibita.example.com
 TRUST_PROXY_HEADERS=false
@@ -114,10 +114,12 @@ Never mount SQLite over network storage shared by multiple Sibita instances.
 
 ## Public Issue Intake
 
+Each project has its own ingest key, managed by project owners under **Project → Ingest keys** (reveal, copy, rotate, revoke). Send it as `x-app-key`, with the matching `project_id`.
+
 ```bash
 curl -X POST https://sibita.example.com/ingest \
   -H "Content-Type: application/json" \
-  -H "x-app-key: $APP_INGEST_KEY" \
+  -H "x-app-key: $SIBITA_INGEST_KEY" \
   -d '{
     "project_id": 1,
     "kind_id": 1,
@@ -225,6 +227,10 @@ scripts/     Deployment and benchmark scripts
 ## Contributing and Security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and pull request guidelines. Report vulnerabilities privately according to [SECURITY.md](SECURITY.md) — please do not open a public issue for security problems.
+
+## Credits
+
+Thank you to the maintainers and contributors of the open source projects Sibita is built on, including [Rust](https://www.rust-lang.org/), [Axum](https://github.com/tokio-rs/axum), [Tokio](https://tokio.rs/), [SQLite](https://sqlite.org/), [SQLx](https://github.com/launchbadge/sqlx), [React](https://react.dev/), [Vite](https://vite.dev/), [Tailwind CSS](https://tailwindcss.com/), [shadcn/ui](https://ui.shadcn.com/), and [Pele](https://pele.run/). See the [full list of credits](docs/06-community/01-credits.md).
 
 ## License
 

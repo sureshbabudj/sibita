@@ -258,7 +258,11 @@ function mockFetch({
       (t) =>
         (!params.get("project_id") ||
           String(t.project_id) === params.get("project_id")) &&
-        (!params.get("status_id") || String(t.status_id) === params.get("status_id")),
+        (!params.get("status_id") || String(t.status_id) === params.get("status_id")) &&
+        (!params.get("q") ||
+          `${t.title} ${t.project_name}`
+            .toLowerCase()
+            .includes(params.get("q")!.toLowerCase())),
     );
     return new Response(JSON.stringify(filtered), {
       status: 200,
@@ -295,7 +299,9 @@ describe("App workspace", () => {
     const doneCol = within(board).getByRole("region", { name: "Done" });
 
     expect(await within(newCol).findByText("Crash on launch")).toBeInTheDocument();
-    expect(within(inProgressCol).getByText("Love the meal plans")).toBeInTheDocument();
+    // Only the default (first) project's issues appear on the board.
+    expect(within(board).queryByText("Love the meal plans")).not.toBeInTheDocument();
+    expect(within(inProgressCol).getByText("No issues here yet")).toBeInTheDocument();
     expect(within(doneCol).getByText("No issues here yet")).toBeInTheDocument();
 
     const nav = screen.getByRole("navigation", { name: "Primary" });
@@ -372,6 +378,16 @@ describe("App workspace", () => {
     });
   });
 
+  it("opens the last used project's board when the URL names none", async () => {
+    localStorage.setItem("sibita_recent_projects_1", "[2]");
+    mockFetch();
+    render(<App initialEntries={["/tickets"]} />);
+
+    const board = await screen.findByTestId("kanban-board");
+    expect(await within(board).findByText("Love the meal plans")).toBeInTheDocument();
+    expect(within(board).queryByText("Crash on launch")).not.toBeInTheDocument();
+  });
+
   it("supports All Issues text filtering", async () => {
     mockFetch();
     const user = userEvent.setup();
@@ -379,7 +395,10 @@ describe("App workspace", () => {
 
     expect((await screen.findAllByText("Crash on launch")).length).toBeGreaterThan(0);
     await user.type(screen.getByLabelText("Filter issues"), "meal");
-    expect(screen.queryAllByText("Crash on launch")).toHaveLength(0);
+    // Search runs on the server after a short debounce.
+    await waitFor(() =>
+      expect(screen.queryAllByText("Crash on launch")).toHaveLength(0),
+    );
     expect((await screen.findAllByText("Love the meal plans")).length).toBeGreaterThan(0);
   });
 

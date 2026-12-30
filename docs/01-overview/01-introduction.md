@@ -25,9 +25,9 @@ Sibita is designed for small teams and operators that need an issue workflow wit
 
 ## Core Capabilities
 
-- Public issue intake with an application key, honeypot, deduplication, and rate limits.
+- Public issue intake with per-project keys, honeypot, deduplication, and rate limits.
 - Projects with global or project-local kinds and statuses.
-- Kanban, table, detail-sidebar, and full-page issue views.
+- A Kanban board per project, plus table, detail-sidebar, and full-page issue views.
 - Owners, editors, viewers, superadmins, invitations, and an audit trail.
 - Comments, work logs, URL attachments, votes, watchers, assignees, labels, and history.
 - Markdown editing and safe React-based rendering.

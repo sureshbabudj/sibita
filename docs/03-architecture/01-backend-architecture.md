@@ -56,7 +56,7 @@ The runtime uses Tokio's `current_thread` flavor to reduce overhead. SQLite writ
 | `write_db` | Serialized SQLite mutations |
 | `read_db` | Session and read-only request queries |
 | `notifier` | Discord queue handle |
-| `app_ingest_key` | Public ingest credential |
+| `app_ingest_key` | Optional instance-wide ingest key; project keys live in `project_ingest_keys` |
 | `cookie_secure` | Whether session cookies require HTTPS |
 | `allowed_origins` | Exact browser origins allowed for mutations |
 | `trust_proxy_headers` | Whether to trust proxy IP headers |

@@ -27,7 +27,19 @@ Global kinds must be enabled by a project before they can be used for a ticket.
 
 Statuses are workflow columns. Projects enable global statuses or define project-local statuses.
 
-Each enabled status has a unique integer weight within the project. Lower weights appear earlier in the Kanban board. Gaps in weights make later insertion easier.
+Each enabled status has a unique integer weight within the project. Lower weights appear earlier in the Kanban board. The board shows one project at a time, so each project keeps its own column order; use **All Issues** to see every project together. Both views can search by text or `#ID` and filter by kind, status, priority, and assignee. Gaps in weights make later insertion easier.
+
+## Ingest Keys
+
+Each project has its own key for `POST /ingest`; it cannot submit to other projects. Project owners manage it under **Project → Ingest keys**.
+
+To change a key without losing submissions:
+
+1. **Rotate** to create a new key. The old one keeps working.
+2. Update every app to use the new key.
+3. When the old key's **Last used** time stops changing, **revoke** it.
+
+If a key leaks, revoke it at once. Apps still using it are rejected until updated. The optional `APP_INGEST_KEY` variable is a key accepted by every project.
 
 ## Tickets
 

@@ -17,6 +17,7 @@ erDiagram
     USERS ||--o{ PROJECT_MEMBERS : belongs
     PROJECTS ||--o{ PROJECT_MEMBERS : has
     PROJECTS ||--o{ TICKETS : contains
+    PROJECTS ||--o{ PROJECT_INGEST_KEYS : accepts
     PROJECTS ||--o{ PROJECT_STATUSES : configures
     PROJECTS ||--o{ PROJECT_GLOBAL_KINDS : enables
     STATUSES ||--o{ PROJECT_STATUSES : referenced
@@ -40,6 +41,10 @@ erDiagram
 | `0002_auth.sql` | `users`, `sessions`, `invitations`, `project_members`, `audit_events` |
 | `0003_issue_details.sql` | comments, work logs, attachments, votes, watchers, history |
 | `0004_ticket_title_description.sql` | Adds `title` and renames `message` to `description` |
+| `0005_integrations.sql` | `global_integrations`, `project_integrations` |
+| `0006_app_settings.sql` | `app_settings` |
+| `0007_password_resets.sql` | password reset tokens |
+| `0008_project_ingest_keys.sql` | `project_ingest_keys` |
 
 ## Key Rules
 

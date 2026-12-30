@@ -24,7 +24,7 @@ Vite serves the UI at `http://localhost:5173`.
 Create the root `.env` first:
 
 ```dotenv
-APP_INGEST_KEY=local-development-key
+# APP_INGEST_KEY=optional-instance-wide-key
 DATABASE_URL=sqlite:tickets.db?mode=rwc
 COOKIE_SECURE=false
 TRUST_PROXY_HEADERS=false

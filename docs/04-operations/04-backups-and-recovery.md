@@ -26,7 +26,7 @@ A complete backup must include:
 | Item | Purpose |
 | --- | --- |
 | SQLite database | All application state |
-| Environment file or secret manager entry | Runtime configuration and ingest key |
+| Environment file or secret manager entry | Runtime configuration and `APP_INGEST_KEY`, if used |
 | Discord webhook configuration | Notification integration |
 | Deployment manifest | Reverse proxy and container settings |
 
@@ -59,6 +59,6 @@ Do not place a restored database over a running instance.
 | --- | --- |
 | Volume lost | Off-host backup |
 | Corrupt live WAL | Restore from a verified backup |
-| Secret lost | Recover from secret manager; rotate ingest key |
+| Secret lost | Recover from secret manager; rotate ingest keys (project keys are restored with the database) |
 | Accidental retention prune | Test retention settings and restore if needed |
 | Restored old sessions | Sessions may remain until expiry or revocation |

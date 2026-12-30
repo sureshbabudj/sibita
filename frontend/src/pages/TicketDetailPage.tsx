@@ -5,7 +5,8 @@ import { IssueDetailContent } from "@/components/IssueDetailContent";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApiError, api } from "@/lib/api";
-import type { AuthUser, ProjectRecord, Ticket } from "@/types";
+import { cachedTickets } from "@/lib/tickets";
+import type { AuthUser, ProjectRecord } from "@/types";
 
 export function TicketDetailPage({
   user,
@@ -21,9 +22,8 @@ export function TicketDetailPage({
 
   const cachedTicket = useMemo(() => {
     const queries = qc.getQueriesData<unknown>({ queryKey: ["tickets"] });
-    for (const [, list] of queries) {
-      if (!Array.isArray(list)) continue;
-      const hit = (list as Ticket[]).find((t) => t.id === ticketId);
+    for (const [, data] of queries) {
+      const hit = cachedTickets(data).find((t) => t.id === ticketId);
       if (hit) return hit;
     }
     return undefined;

@@ -1,4 +1,5 @@
-import type { Ticket } from "@/types";
+import type { InfiniteData } from "@tanstack/react-query";
+import type { Ticket, TicketPage } from "@/types";
 
 /** Open signal = anything whose status key is not `done`. */
 export function isOpen(t: Ticket): boolean {
@@ -29,4 +30,27 @@ export function formatTimestamp(createdAt: string): string {
     hour12: false,
     timeZone: "UTC",
   });
+}
+
+// The ["tickets"] cache holds plain arrays, paged lists, and counts.
+function isPaged(data: unknown): data is InfiniteData<TicketPage> {
+  return Array.isArray((data as InfiniteData<TicketPage> | undefined)?.pages);
+}
+
+export function cachedTickets(data: unknown): Ticket[] {
+  if (isPaged(data)) return data.pages.flatMap((page) => page.items);
+  return Array.isArray(data) ? (data as Ticket[]) : [];
+}
+
+export function mapCachedTickets(
+  data: unknown,
+  map: (tickets: Ticket[]) => Ticket[],
+): unknown {
+  if (isPaged(data)) {
+    return {
+      ...data,
+      pages: data.pages.map((page) => ({ ...page, items: map(page.items) })),
+    };
+  }
+  return Array.isArray(data) ? map(data as Ticket[]) : data;
 }

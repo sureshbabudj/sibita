@@ -14,20 +14,30 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   ChevronDownIcon,
   Columns3Icon,
+  FilterIcon,
   FolderIcon,
   ListIcon,
   PencilIcon,
   PlusIcon,
+  SearchIcon,
   Trash2Icon,
 } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { AssigneeFilter } from "@/components/AssigneeFilter";
+import { FilterSelect } from "@/components/FilterSelect";
 import { TicketSheet } from "@/components/TicketSheet";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -36,9 +46,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useDebounced } from "@/hooks/useDebounced";
+import { sortProjectsByRecent } from "@/hooks/useRecentProjects";
 import { ApiError, api } from "@/lib/api";
 import { priorityLabel } from "@/lib/constants";
-import { formatTimestamp } from "@/lib/tickets";
+import { cachedTickets, formatTimestamp, mapCachedTickets } from "@/lib/tickets";
 import { cn } from "@/lib/utils";
 import type {
   AuthUser,
@@ -61,18 +73,26 @@ const boardCollisionDetection: CollisionDetection = (args) => {
 export function TicketsPage({
   user,
   projects,
+  recentIds,
+  projectsLoading,
 }: {
   user: AuthUser;
   projects: ProjectRecord[];
+  recentIds: number[];
+  projectsLoading: boolean;
 }) {
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const projectParam = params.get("project_id");
-  const activeProjectId = projectParam ? Number(projectParam) : null;
+  // The board always shows one project: the one in the URL, else the last used.
   const activeProject = useMemo(
-    () => projects.find((p) => p.id === activeProjectId) ?? null,
-    [projects, activeProjectId],
+    () =>
+      projects.find((p) => p.id === Number(projectParam)) ??
+      sortProjectsByRecent(projects, recentIds)[0] ??
+      null,
+    [projects, projectParam, recentIds],
   );
+  const activeProjectId = activeProject?.id ?? null;
 
   const projectMap = useMemo(() => {
     const map = new Map<number, ProjectRecord>();
@@ -101,10 +121,30 @@ export function TicketsPage({
 
   const setProjectFilter = (value: string) => {
     const next = new URLSearchParams(params);
-    if (value === "all") next.delete("project_id");
-    else next.set("project_id", value);
+    next.set("project_id", value);
+    // These options differ between projects.
+    for (const key of ["kind_id", "status_id", "assignee_id"]) next.delete(key);
     setParams(next);
   };
+
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (!value || value === "all") next.delete(key);
+    else next.set(key, value);
+    setParams(next, { replace: key === "q" });
+  };
+
+  const kindFilter = params.get("kind_id") ?? "all";
+  const statusFilter = params.get("status_id") ?? "all";
+  const priorityFilter = params.get("priority") ?? "all";
+  const assigneeFilter = params.get("assignee_id") ?? "all";
+  const query = params.get("q") ?? "";
+  const search = useDebounced(query.trim());
+  const filterCount = [kindFilter, statusFilter, priorityFilter, assigneeFilter].filter(
+    (v) => v !== "all",
+  ).length;
+  const resetFilters = () =>
+    setParams(activeProjectId ? { project_id: String(activeProjectId) } : {});
 
   const [editingId, setEditingId] = useState<number | null>(null);
   const [activeTicket, setActiveTicket] = useState<Ticket | null>(null);
@@ -116,29 +156,40 @@ export function TicketsPage({
     useSensor(KeyboardSensor),
   );
 
-  const ticketsQuery = useQuery({
-    queryKey: ["tickets", activeProjectId, null],
-    queryFn: () => api.listTickets({ project_id: activeProjectId }),
+  const filters = {
+    project_id: activeProjectId,
+    kind_id: kindFilter === "all" ? null : Number(kindFilter),
+    status_id: statusFilter === "all" ? null : Number(statusFilter),
+    priority: priorityFilter === "all" ? null : priorityFilter,
+    assignee_id: assigneeFilter === "all" ? null : Number(assigneeFilter),
+    q: search,
+  };
+
+  const ticketsQuery = useInfiniteQuery({
+    queryKey: ["tickets", "board", filters],
+    queryFn: ({ pageParam }) =>
+      api.listTicketPage({ ...filters, sort: "priority", cursor: pageParam }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+    enabled: activeProjectId !== null,
+    // Keep cards on screen while filtering, but never show another project's.
+    placeholderData: (previous, previousQuery) =>
+      (previousQuery?.queryKey[2] as typeof filters | undefined)?.project_id ===
+      activeProjectId
+        ? keepPreviousData(previous)
+        : undefined,
   });
 
-  const allTickets = useMemo(() => ticketsQuery.data ?? [], [ticketsQuery.data]);
+  const allTickets = useMemo(() => cachedTickets(ticketsQuery.data), [ticketsQuery.data]);
   const editing =
     editingId !== null ? (allTickets.find((t) => t.id === editingId) ?? null) : null;
 
-  // Automatic swimlane columns ordered by weight ASC.
-  const columns = useMemo<ProjectStatus[]>(() => {
-    if (activeProject) return activeProject.statuses;
-    const map = new Map<number, ProjectStatus>();
-    for (const project of projects) {
-      for (const s of project.statuses) {
-        const existing = map.get(s.id);
-        if (!existing || s.weight < existing.weight) {
-          map.set(s.id, s);
-        }
-      }
-    }
-    return [...map.values()].sort((a, b) => a.weight - b.weight || a.id - b.id);
-  }, [activeProject, projects]);
+  // Columns follow the project's status order (weight ASC, as returned by the API).
+  const allColumns = activeProject?.statuses ?? EMPTY_STATUSES;
+  const columns =
+    statusFilter === "all"
+      ? allColumns
+      : allColumns.filter((s) => String(s.id) === statusFilter);
 
   const ticketsByStatus = useMemo(() => {
     const grouped = new Map<number, Ticket[]>();
@@ -156,19 +207,15 @@ export function TicketsPage({
     onMutate: async ({ id, patch }) => {
       // Update cache synchronously before awaiting cancelQueries so the card
       // never flashes back to its origin swimlane on drop.
-      const snap = qc
-        .getQueriesData<unknown>({ queryKey: ["tickets"] })
-        .filter((entry): entry is [readonly unknown[], Ticket[]] =>
-          Array.isArray(entry[1]),
-        );
+      const snap = qc.getQueriesData<unknown>({ queryKey: ["tickets"] });
       const nextProject =
         patch.project_id != null
           ? projects.find((p) => p.id === patch.project_id)
           : undefined;
       for (const [key, data] of snap) {
-        qc.setQueryData<Ticket[]>(
+        qc.setQueryData(
           key,
-          data.map((t) => {
+          mapCachedTickets(data, (list) => list.map((t) => {
             if (t.id !== id) return t;
             const targetProject =
               nextProject ?? projects.find((p) => p.id === t.project_id);
@@ -189,7 +236,7 @@ export function TicketsPage({
               status_name: nextStatus?.name ?? t.status_name,
               status_key: nextStatus?.key ?? t.status_key,
             };
-          }),
+          })),
         );
       }
       await qc.cancelQueries({ queryKey: ["tickets"] });
@@ -208,15 +255,11 @@ export function TicketsPage({
     mutationFn: (id: number) => api.deleteTicket(id),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey: ["tickets"] });
-      const snap = qc
-        .getQueriesData<unknown>({ queryKey: ["tickets"] })
-        .filter((entry): entry is [readonly unknown[], Ticket[]] =>
-          Array.isArray(entry[1]),
-        );
+      const snap = qc.getQueriesData<unknown>({ queryKey: ["tickets"] });
       for (const [key, data] of snap) {
-        qc.setQueryData<Ticket[]>(
+        qc.setQueryData(
           key,
-          data.filter((t) => t.id !== id),
+          mapCachedTickets(data, (list) => list.filter((t) => t.id !== id)),
         );
       }
       return { snap };
@@ -265,30 +308,20 @@ export function TicketsPage({
       const targetStatusId = Number(String(over.id).replace("status-", ""));
       if (!Number.isFinite(targetStatusId) || ticket.status_id === targetStatusId) return;
 
-      const project = projectMap.get(ticket.project_id);
-      if (!project?.statuses.some((s) => s.id === targetStatusId)) {
-        toast.error(`That status isn't enabled for ${ticket.project_name}.`);
-        return;
-      }
-
       setDroppedTicketId(ticket.id);
       if (dropTimerRef.current !== null) window.clearTimeout(dropTimerRef.current);
       dropTimerRef.current = window.setTimeout(() => setDroppedTicketId(null), 1400);
       updateMutate({ id: ticket.id, patch: { status_id: targetStatusId } });
     },
-    [projectMap, updateMutate],
+    [updateMutate],
   );
 
   const handleDragCancel = useCallback(() => setActiveTicket(null), []);
 
-  const issuesHref = activeProjectId
-    ? `/issues?project_id=${activeProjectId}`
-    : "/issues";
-
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <div
             role="tablist"
             aria-label="Issue views"
@@ -304,7 +337,7 @@ export function TicketsPage({
               Board
             </Link>
             <Link
-              to={issuesHref}
+              to="/issues"
               role="tab"
               aria-selected="false"
               className="inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium text-ink-300 transition-colors hover:bg-ink-850 hover:text-ink-100"
@@ -314,17 +347,16 @@ export function TicketsPage({
             </Link>
           </div>
           <Select
-            value={activeProjectId ? String(activeProjectId) : "all"}
+            value={activeProjectId ? String(activeProjectId) : ""}
             onValueChange={setProjectFilter}
           >
             <SelectTrigger
               aria-label="Filter board by project"
               className="h-8 w-auto min-w-44 text-xs"
             >
-              <SelectValue placeholder="All projects" />
+              <SelectValue placeholder="Select project" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All projects</SelectItem>
               {projects.map((p) => (
                 <SelectItem key={p.id} value={String(p.id)}>
                   {p.name}
@@ -332,6 +364,77 @@ export function TicketsPage({
               ))}
             </SelectContent>
           </Select>
+          <div className="relative">
+            <SearchIcon
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setFilter("q", e.target.value)}
+              placeholder="Search issues by text or ID…"
+              aria-label="Search board"
+              className="h-8 w-56 rounded-md border border-input bg-card pr-3 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none"
+            />
+          </div>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs">
+                <FilterIcon className="size-3.5" aria-hidden />
+                Filter{filterCount > 0 ? ` (${filterCount})` : ""}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-72 space-y-3">
+              <FilterSelect
+                label="Kind"
+                value={kindFilter}
+                onChange={(v) => setFilter("kind_id", v)}
+                options={[
+                  { value: "all", label: "All kinds" },
+                  ...(activeProject?.kinds ?? []).map((k) => ({
+                    value: String(k.id),
+                    label: k.name,
+                  })),
+                ]}
+              />
+              <FilterSelect
+                label="Status"
+                value={statusFilter}
+                onChange={(v) => setFilter("status_id", v)}
+                options={[
+                  { value: "all", label: "All statuses" },
+                  ...allColumns.map((s) => ({ value: String(s.id), label: s.name })),
+                ]}
+              />
+              <FilterSelect
+                label="Priority"
+                value={priorityFilter}
+                onChange={(v) => setFilter("priority", v)}
+                options={[
+                  { value: "all", label: "All priorities" },
+                  { value: "high", label: "High" },
+                  { value: "normal", label: "Normal" },
+                  { value: "low", label: "Low" },
+                ]}
+              />
+              <AssigneeFilter
+                projectId={activeProjectId}
+                value={assigneeFilter}
+                onChange={(v) => setFilter("assignee_id", v)}
+              />
+              {(filterCount > 0 || query) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="w-full text-xs"
+                  onClick={resetFilters}
+                >
+                  Reset filters
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
           {ticketsQuery.isFetching && !ticketsQuery.isLoading && (
             <span
               role="status"
@@ -357,7 +460,9 @@ export function TicketsPage({
         </Button>
       </div>
 
-      {ticketsQuery.isLoading || (ticketsQuery.isFetching && !ticketsQuery.data) ? (
+      {projectsLoading ||
+      ticketsQuery.isLoading ||
+      (ticketsQuery.isFetching && !ticketsQuery.data) ? (
         <BoardSkeleton columnCount={columns.length > 0 ? Math.min(columns.length, 5) : 4} />
       ) : ticketsQuery.isError ? (
         <div className="rounded-xl border border-alert-500/30 bg-alert-soft px-6 py-10 text-center">
@@ -411,6 +516,20 @@ export function TicketsPage({
             {activeTicket ? <KanbanCardPreview ticket={activeTicket} /> : null}
           </DragOverlay>
         </DndContext>
+      )}
+
+      {ticketsQuery.hasNextPage && (
+        <div className="flex items-center justify-center gap-3 text-xs text-muted-foreground">
+          <span>Showing {allTickets.length} issues</span>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={ticketsQuery.isFetchingNextPage}
+            onClick={() => void ticketsQuery.fetchNextPage()}
+          >
+            {ticketsQuery.isFetchingNextPage ? "Loading…" : "Load more"}
+          </Button>
+        </div>
       )}
 
       {editing && (
@@ -548,7 +667,15 @@ const SwimlaneColumn = memo(function SwimlaneColumn({
         >
           <p className="text-xs font-medium text-muted-foreground">No issues here yet</p>
           <Button asChild variant="outline" size="sm" className="mt-3 h-7 text-xs">
-            <Link to="/tickets/new">+ Add issue</Link>
+            <Link
+              to={
+                activeProjectId
+                  ? `/tickets/new?project_id=${activeProjectId}`
+                  : "/tickets/new"
+              }
+            >
+              + Add issue
+            </Link>
           </Button>
         </div>
       ) : (

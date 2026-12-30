@@ -4,17 +4,17 @@ use crate::{
     error::AppError,
     models::{
         clean_labels, trim_cap, CreateTicketPayload, ListParams, Ticket, TicketPriority,
-        UpdatePayload,
+        TicketSort, TicketView, UpdatePayload,
     },
     notifier::{NotificationEvent, TicketNotification},
     AppState,
 };
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     Json,
 };
-use sqlx::{FromRow, QueryBuilder};
+use sqlx::{FromRow, QueryBuilder, Sqlite};
 use std::sync::Arc;
 
 const TICKET_SELECT: &str = "SELECT t.id, t.project_id, p.name AS project_name,
@@ -61,6 +61,87 @@ pub struct TicketCounts {
     pub open_by_project: Vec<ProjectOpenCount>,
 }
 
+/// Filters shared by the ticket list and its counts. Every word of `q` must appear in the
+/// title, description, reporter, or labels. A number also matches the ID; `#number` matches
+/// only the ID.
+/// Plain `LIKE` keeps writes free of index upkeep and is ASCII case-insensitive.
+fn push_filters(qb: &mut QueryBuilder<'_, Sqlite>, params: &ListParams) {
+    if let Some(kind_id) = params.kind_id {
+        qb.push(" AND t.kind_id = ").push_bind(kind_id);
+    }
+    if let Some(status_id) = params.status_id {
+        qb.push(" AND t.status_id = ").push_bind(status_id);
+    }
+    if let Some(priority) = params.priority {
+        qb.push(" AND t.priority = ").push_bind(priority);
+    }
+    if let Some(assignee_id) = params.assignee_id {
+        qb.push(" AND t.assignee_id = ").push_bind(assignee_id);
+    }
+    let q = params.q.as_deref().unwrap_or_default();
+    for term in q.split_whitespace().take(5) {
+        if let Some(id) = term.strip_prefix('#').and_then(|n| n.parse::<i64>().ok()) {
+            qb.push(" AND t.id = ").push_bind(id);
+            continue;
+        }
+        let escaped: String = term
+            .chars()
+            .take(64)
+            .flat_map(|c| {
+                matches!(c, '%' | '_' | '\\')
+                    .then_some('\\')
+                    .into_iter()
+                    .chain([c])
+            })
+            .collect();
+        let pattern = format!("%{escaped}%");
+        qb.push(" AND (");
+        for column in ["title", "description", "name", "email", "labels"] {
+            qb.push(format!("t.{column} LIKE "))
+                .push_bind(pattern.clone())
+                .push(" ESCAPE '\\' OR ");
+        }
+        match term.parse::<i64>() {
+            Ok(id) => qb.push("t.id = ").push_bind(id),
+            Err(_) => qb.push("0"),
+        };
+        qb.push(")");
+    }
+}
+
+#[derive(serde::Serialize, FromRow)]
+pub struct AssigneeOption {
+    pub id: i64,
+    pub username: String,
+}
+
+/// Members of the visible projects, used to fill the assignee filter.
+pub async fn list_assignees(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Query(params): Query<ListParams>,
+) -> Result<Json<Vec<AssigneeOption>>, AppError> {
+    let user = require_auth(&state.read_db, &headers).await?;
+    let mut qb = QueryBuilder::new(
+        "SELECT DISTINCT u.id, u.username FROM project_members pm
+         JOIN users u ON u.id = pm.user_id WHERE 1=1",
+    );
+    if let Some(project_id) = params.project_id {
+        require_project_role(&state.read_db, &user, project_id, Role::Viewer).await?;
+        qb.push(" AND pm.project_id = ").push_bind(project_id);
+    } else if !user.is_superadmin {
+        qb.push(" AND pm.project_id IN (SELECT project_id FROM project_members WHERE user_id = ")
+            .push_bind(user.id)
+            .push(")");
+    }
+    qb.push(" ORDER BY u.username COLLATE NOCASE");
+    let rows = qb
+        .build_query_as::<AssigneeOption>()
+        .fetch_all(&state.read_db)
+        .await?;
+    Ok(Json(rows))
+}
+
 pub async fn get_ticket_counts(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
@@ -91,15 +172,7 @@ pub async fn get_ticket_counts(
             .push_bind(user.id)
             .push(")");
     }
-    if let Some(kind_id) = params.kind_id {
-        qb.push(" AND t.kind_id = ").push_bind(kind_id);
-    }
-    if let Some(status_id) = params.status_id {
-        qb.push(" AND t.status_id = ").push_bind(status_id);
-    }
-    if let Some(priority) = params.priority {
-        qb.push(" AND t.priority = ").push_bind(priority);
-    }
+    push_filters(&mut qb, &params);
 
     let (all, triage, mine): (i64, i64, i64) = qb
         .build_query_as()
@@ -142,7 +215,7 @@ pub async fn list_tickets(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     Query(params): Query<ListParams>,
-) -> Result<Json<Vec<Ticket>>, AppError> {
+) -> Result<(HeaderMap, Json<Vec<Ticket>>), AppError> {
     let user = require_auth(&state.read_db, &headers).await?;
 
     if let Some(project_id) = params.project_id {
@@ -161,32 +234,99 @@ pub async fn list_tickets(
             .push(")");
     }
 
-    if let Some(kind_id) = params.kind_id {
-        qb.push(" AND t.kind_id = ").push_bind(kind_id);
-    }
-    if let Some(status_id) = params.status_id {
-        qb.push(" AND t.status_id = ").push_bind(status_id);
-    }
-    if let Some(priority) = params.priority {
-        qb.push(" AND t.priority = ").push_bind(priority);
-    }
-    if let Some(assignee_id) = params.assignee_id {
-        qb.push(" AND t.assignee_id = ").push_bind(assignee_id);
+    push_filters(&mut qb, &params);
+    if params.view == Some(TicketView::Triage) {
+        qb.push(" AND LOWER(s.key) IN ('new', 'backlog', 'waitlist')");
     }
     if let Some(before_id) = params.before_id {
         qb.push(" AND t.id < ").push_bind(before_id);
     }
+    // `before_id` only pages correctly in ID order.
+    let sort = params.sort.unwrap_or(match params.before_id {
+        Some(_) => TicketSort::Newest,
+        None => TicketSort::Priority,
+    });
+    if let Some(cursor) = &params.cursor {
+        push_cursor(&mut qb, sort, cursor)?;
+    }
 
     let max_limit = state.settings.snapshot().max_list_limit;
-    let limit = i64::from(params.limit.unwrap_or(max_limit).clamp(1, max_limit));
-    qb.push(" ORDER BY t.priority_rank ASC, t.id DESC LIMIT ")
-        .push_bind(limit);
+    let limit = params.limit.unwrap_or(max_limit).clamp(1, max_limit);
+    qb.push(match sort {
+        TicketSort::Priority => " ORDER BY t.priority_rank ASC, t.id DESC",
+        TicketSort::Newest => " ORDER BY t.id DESC",
+        TicketSort::Oldest => " ORDER BY t.id ASC",
+        TicketSort::Project => " ORDER BY p.name COLLATE NOCASE ASC, t.id DESC",
+    });
+    // Paging is opt-in: one extra row tells whether another page exists, and plain list
+    // requests should not pay for reading it.
+    let paged = params.sort.is_some() || params.cursor.is_some();
+    qb.push(" LIMIT ")
+        .push_bind(i64::from(limit) + i64::from(paged));
 
-    let rows = qb
+    let mut rows = qb
         .build_query_as::<Ticket>()
         .fetch_all(&state.read_db)
         .await?;
-    Ok(Json(rows))
+
+    let mut response_headers = HeaderMap::new();
+    if rows.len() > limit as usize {
+        rows.truncate(limit as usize);
+        if let Some(last) = rows.last() {
+            let cursor = match sort {
+                TicketSort::Priority => format!("{}:{}", last.priority.rank(), last.id),
+                TicketSort::Newest | TicketSort::Oldest => last.id.to_string(),
+                TicketSort::Project => format!("{}:{}", last.project_id, last.id),
+            };
+            if let Ok(value) = HeaderValue::from_str(&cursor) {
+                response_headers.insert("x-next-cursor", value);
+            }
+        }
+    }
+    Ok((response_headers, Json(rows)))
+}
+
+/// Restricts the query to rows after `cursor` in the order given by `sort`.
+fn push_cursor(
+    qb: &mut QueryBuilder<'_, Sqlite>,
+    sort: TicketSort,
+    cursor: &str,
+) -> Result<(), AppError> {
+    let invalid = || AppError::bad_request("invalid cursor");
+    let (key, id) = match cursor.split_once(':') {
+        Some((key, id)) => (Some(key.parse::<i64>().map_err(|_| invalid())?), id),
+        None => (None, cursor),
+    };
+    let id: i64 = id.parse().map_err(|_| invalid())?;
+
+    match (sort, key) {
+        (TicketSort::Priority, Some(rank)) => {
+            qb.push(" AND (t.priority_rank > ")
+                .push_bind(rank)
+                .push(" OR (t.priority_rank = ")
+                .push_bind(rank)
+                .push(" AND t.id < ")
+                .push_bind(id)
+                .push("))");
+        }
+        (TicketSort::Newest, None) => {
+            qb.push(" AND t.id < ").push_bind(id);
+        }
+        (TicketSort::Oldest, None) => {
+            qb.push(" AND t.id > ").push_bind(id);
+        }
+        (TicketSort::Project, Some(project_id)) => {
+            qb.push(" AND (p.name COLLATE NOCASE > (SELECT name FROM projects WHERE id = ")
+                .push_bind(project_id)
+                .push(") OR (t.project_id = ")
+                .push_bind(project_id)
+                .push(" AND t.id < ")
+                .push_bind(id)
+                .push("))");
+        }
+        _ => return Err(invalid()),
+    }
+    Ok(())
 }
 
 pub async fn get_ticket(

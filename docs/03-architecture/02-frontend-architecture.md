@@ -45,13 +45,13 @@ The application uses TanStack Query for server state. Components do not maintain
 
 | Route | Purpose |
 | --- | --- |
-| `/tickets` | Kanban board |
+| `/tickets` | Kanban board for one project (`?project_id=`, else the last used) |
 | `/issues` | All visible issues (Table + split-pane Triage view) |
 | `/tickets/new` | Create issue |
 | `/tickets/:id` | Full issue detail |
 | `/projects` | Paginated project cards (10/page, infinite scroll) |
 | `/projects/new` | Create project |
-| `/projects/:id` | Project details (`General`, `Global kinds`, `Swimlanes`, `Integrations`) |
+| `/projects/:id` | Project details (`General`, `Users`, `Kinds`, `Swimlanes`, `Integrations`, `Ingest keys`) |
 | `/kinds` | Global and project kinds (split-pane editor) |
 | `/statuses` | Global and project statuses (split-pane editor) |
 | `/integrations` | Global notification defaults (superadmin) |
@@ -64,6 +64,14 @@ The application uses TanStack Query for server state. Components do not maintain
 ## Issue Detail Reuse
 
 The slide-over and full-page issue views share `IssueDetailContent`. The difference is layout: `TicketSheet` opens in a side drawer, while `TicketDetailPage` renders the same content as a route.
+
+## Search, Filters, and Paging
+
+The board and All Issues keep their filters in the URL. Searching, filtering, sorting, and paging happen on the server; search input is debounced by 250 ms. Both use `useInfiniteQuery` with the `x-next-cursor` response header.
+
+## Recently Used Projects
+
+Recently used project IDs are kept in `localStorage` (`sibita_recent_projects_<userId>`), so they are per user and per browser. They order project lists and pick the board that opens when the URL has no `project_id`.
 
 ## Drag and Drop
 

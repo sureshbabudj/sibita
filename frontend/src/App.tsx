@@ -691,7 +691,14 @@ function DeskRoutes() {
             <Route path="/" element={<Navigate to="/tickets" replace />} />
             <Route
               path="/tickets"
-              element={<TicketsPage user={user} projects={projects} />}
+              element={
+                <TicketsPage
+                  user={user}
+                  projects={projects}
+                  recentIds={recentIds}
+                  projectsLoading={projectsQuery.isLoading}
+                />
+              }
             />
             <Route
               path="/issues"

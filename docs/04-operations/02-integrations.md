@@ -9,12 +9,12 @@ order: 3
 
 ## Public Intake
 
-Send an issue to Sibita with `POST /ingest`:
+Send an issue to Sibita with `POST /ingest`, using the key from the project's **Ingest keys** tab:
 
 ```bash
 curl -X POST https://tickets.example.com/ingest \
   -H "Content-Type: application/json" \
-  -H "x-app-key: $APP_INGEST_KEY" \
+  -H "x-app-key: $SIBITA_INGEST_KEY" \
   -d '{
     "project_id": 1,
     "kind_id": 1,

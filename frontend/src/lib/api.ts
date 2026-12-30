@@ -3,6 +3,7 @@ import type {
   AuditEventView,
   AuthUser,
   CreatedInvitation,
+  IngestKey,
   IngestPayload,
   IntegrationRecord,
   InvitationView,
@@ -19,6 +20,7 @@ import type {
   ProjectStatusInput,
   StatusRecord,
   Ticket,
+  TicketPage,
   TicketAttachment,
   TicketComment,
   TicketCounts,
@@ -38,7 +40,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+async function send(url: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(url, {
     credentials: "same-origin",
     ...init,
@@ -53,12 +55,38 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(message, res.status);
   }
+  return res;
+}
+
+async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const res = await send(url, init);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
 
 const jsonHeaders = () => ({ "Content-Type": "application/json" });
+
+export interface TicketListParams {
+  project_id?: number | null;
+  kind_id?: number | null;
+  status_id?: number | null;
+  priority?: string | null;
+  assignee_id?: number | null;
+  q?: string;
+  limit?: number;
+  sort?: "priority" | "newest" | "oldest" | "project";
+  view?: "triage" | null;
+  cursor?: string | null;
+}
+
+function ticketQuery(params: TicketListParams): URLSearchParams {
+  const q = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== "") q.set(key, String(value));
+  }
+  return q;
+}
 
 export const api = {
   // --- Auth ---
@@ -258,31 +286,34 @@ export const api = {
     kind_id?: number | null;
     status_id?: number | null;
     priority?: string | null;
+    assignee_id?: number | null;
+    q?: string;
   }): Promise<TicketCounts> {
     const q = new URLSearchParams();
     if (params.project_id != null) q.set("project_id", String(params.project_id));
     if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
     if (params.status_id != null) q.set("status_id", String(params.status_id));
     if (params.priority) q.set("priority", params.priority);
+    if (params.assignee_id != null) q.set("assignee_id", String(params.assignee_id));
+    if (params.q) q.set("q", params.q);
     return request<TicketCounts>(`/api/tickets/counts?${q}`);
   },
 
-  listTickets(params: {
-    project_id?: number | null;
-    kind_id?: number | null;
-    status_id?: number | null;
-    priority?: string | null;
-    assignee_id?: number | null;
-  }): Promise<Ticket[]> {
-    const q = new URLSearchParams();
-    if (params.project_id != null) q.set("project_id", String(params.project_id));
-    if (params.kind_id != null) q.set("kind_id", String(params.kind_id));
-    if (params.status_id != null) q.set("status_id", String(params.status_id));
-    if (params.priority) q.set("priority", params.priority);
-    if (params.assignee_id != null) {
-      q.set("assignee_id", String(params.assignee_id));
-    }
-    return request<Ticket[]>(`/api/tickets?${q}`);
+  listTickets(params: TicketListParams): Promise<Ticket[]> {
+    return request<Ticket[]>(`/api/tickets?${ticketQuery(params)}`);
+  },
+
+  async listTicketPage(params: TicketListParams): Promise<TicketPage> {
+    const res = await send(`/api/tickets?${ticketQuery(params)}`);
+    return {
+      items: (await res.json()) as Ticket[],
+      next: res.headers.get("x-next-cursor"),
+    };
+  },
+
+  listAssignees(projectId: number | null): Promise<{ id: number; username: string }[]> {
+    const query = projectId != null ? `?project_id=${projectId}` : "";
+    return request(`/api/tickets/assignees${query}`);
   },
 
   getTicket(id: number): Promise<Ticket> {
@@ -431,6 +462,20 @@ export const api = {
       method: "PUT",
       headers: jsonHeaders(),
       body: JSON.stringify(patch),
+    });
+  },
+
+  listIngestKeys(projectId: number): Promise<IngestKey[]> {
+    return request<IngestKey[]>(`/api/projects/${projectId}/ingest-keys`);
+  },
+
+  createIngestKey(projectId: number): Promise<void> {
+    return request<void>(`/api/projects/${projectId}/ingest-keys`, { method: "POST" });
+  },
+
+  revokeIngestKey(projectId: number, keyId: number): Promise<void> {
+    return request<void>(`/api/projects/${projectId}/ingest-keys/${keyId}`, {
+      method: "DELETE",
     });
   },
 

@@ -13,7 +13,7 @@ Sibita reads environment variables at startup. Invalid required values prevent s
 
 | Variable | Required | Default | Behavior |
 | --- | :---: | --- | --- |
-| `APP_INGEST_KEY` | Yes | None | Non-empty shared secret for `x-app-key` |
+| `APP_INGEST_KEY` | No | None | Instance-wide `x-app-key` accepted for every project; prefer per-project keys |
 | `DATABASE_URL` | No | `sqlite:tickets.db?mode=rwc` | SQLite writer URL |
 | `PORT` | No | `8080` | HTTP listen port |
 | `COOKIE_SECURE` | No | `true` | Send the session cookie with the `Secure` attribute |

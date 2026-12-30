@@ -1,5 +1,5 @@
 use crate::{
-    auth::{check_secret, client_ip},
+    auth::{check_secret, client_ip, ct_eq},
     db,
     error::AppError,
     models::{trim_cap, IngestPayload, TicketPriority},
@@ -14,6 +14,45 @@ use axum::{
 use serde_json::json;
 use std::{net::SocketAddr, sync::Arc};
 
+/// Accepts the optional instance-wide key, or a key belonging to the target project.
+async fn check_ingest_key(
+    state: &AppState,
+    headers: &HeaderMap,
+    project_id: i64,
+) -> Result<(), AppError> {
+    if let Some(global) = &state.app_ingest_key {
+        if check_secret(headers, "x-app-key", global).is_ok() {
+            return Ok(());
+        }
+    }
+    let provided = headers
+        .get("x-app-key")
+        .and_then(|v| v.to_str().ok())
+        .ok_or(AppError::Unauthorized)?;
+
+    let keys: Vec<(i64, String, bool)> = sqlx::query_as(
+        "SELECT id, secret,
+                last_used_at IS NULL OR last_used_at < datetime('now', '-1 minute')
+         FROM project_ingest_keys WHERE project_id = ?",
+    )
+    .bind(project_id)
+    .fetch_all(&state.read_db)
+    .await?;
+    let (id, _, stale) = keys
+        .into_iter()
+        .find(|(_, secret, _)| ct_eq(provided.as_bytes(), secret.as_bytes()))
+        .ok_or(AppError::Unauthorized)?;
+
+    // Written at most once a minute per key to keep ingest mostly read-only.
+    if stale {
+        sqlx::query("UPDATE project_ingest_keys SET last_used_at = datetime('now') WHERE id = ?")
+            .bind(id)
+            .execute(&state.write_db)
+            .await?;
+    }
+    Ok(())
+}
+
 pub async fn ingest_ticket(
     State(state): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -22,7 +61,7 @@ pub async fn ingest_ticket(
 ) -> Result<(StatusCode, Json<serde_json::Value>), AppError> {
     let ip = client_ip(&headers, Some(peer), state.trust_proxy_headers);
     state.settings.ingest_limiter.check(&ip)?;
-    check_secret(&headers, "x-app-key", &state.app_ingest_key)?;
+    check_ingest_key(&state, &headers, payload.project_id).await?;
 
     // Silently accept honeypot hits without storing or notifying.
     if !payload.website.trim().is_empty() {

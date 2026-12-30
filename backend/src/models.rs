@@ -410,8 +410,28 @@ pub struct ListParams {
     pub status_id: Option<i64>,
     pub priority: Option<TicketPriority>,
     pub assignee_id: Option<i64>,
+    pub q: Option<String>,
     pub before_id: Option<i64>,
     pub limit: Option<u32>,
+    pub sort: Option<TicketSort>,
+    pub view: Option<TicketView>,
+    /// Opaque position returned in `x-next-cursor`; only valid with the same `sort`.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketSort {
+    Priority,
+    Newest,
+    Oldest,
+    Project,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TicketView {
+    Triage,
 }
 
 #[derive(Debug, Deserialize)]

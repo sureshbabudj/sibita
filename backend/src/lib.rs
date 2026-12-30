@@ -23,6 +23,7 @@ use routes::{
     },
     health::health,
     ingest::ingest_ticket,
+    ingest_keys::{create_ingest_key, list_ingest_keys, revoke_ingest_key},
     integrations::{
         list_global_integrations, list_project_integrations, test_project_integration,
         update_global_integration, update_project_integration,
@@ -52,7 +53,8 @@ use routes::{
         update_work_log,
     },
     tickets::{
-        create_ticket, delete_ticket, get_ticket, get_ticket_counts, list_tickets, update_ticket,
+        create_ticket, delete_ticket, get_ticket, get_ticket_counts, list_assignees, list_tickets,
+        update_ticket,
     },
     users::{
         delete_user, disable_user, enable_user, list_audit_events, list_users, set_superadmin,
@@ -74,7 +76,8 @@ pub struct AppState {
     pub write_db: SqlitePool,
     pub read_db: SqlitePool,
     pub notifier: Notifier,
-    pub app_ingest_key: String,
+    /// Optional instance-wide key accepted for every project.
+    pub app_ingest_key: Option<String>,
     pub cookie_secure: bool,
     pub allowed_origins: Vec<String>,
     pub trust_proxy_headers: bool,
@@ -133,6 +136,14 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
             get(get_project)
                 .patch(update_project)
                 .delete(delete_project),
+        )
+        .route(
+            "/api/projects/{project_id}/ingest-keys",
+            get(list_ingest_keys).post(create_ingest_key),
+        )
+        .route(
+            "/api/projects/{project_id}/ingest-keys/{key_id}",
+            delete(revoke_ingest_key),
         )
         .route(
             "/api/projects/{id}/members",
@@ -214,6 +225,7 @@ pub fn build_app(state: Arc<AppState>) -> (Router, impl Fn() + Send + Sync + 'st
         )
         .route("/api/tickets", get(list_tickets).post(create_ticket))
         .route("/api/tickets/counts", get(get_ticket_counts))
+        .route("/api/tickets/assignees", get(list_assignees))
         .route(
             "/api/tickets/{id}",
             get(get_ticket).patch(update_ticket).delete(delete_ticket),

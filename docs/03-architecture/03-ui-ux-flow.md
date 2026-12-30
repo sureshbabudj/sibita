@@ -29,8 +29,8 @@ flowchart TD
 
 | View | Use |
 | --- | --- |
-| Kanban board | Triage by project and status (with drag-and-drop) |
-| All Issues | Filter and sort across accessible projects (Table or split-pane Triage view) |
+| Kanban board | Triage one project by status (with drag-and-drop) |
+| All Issues | Search, filter, and sort across accessible projects (Table or split-pane Triage view), 100 at a time with **Load more** |
 | Ticket slide-over | Fast contextual editing |
 | Full issue page | Bookmarkable, detailed issue view |
 | Public ingest | Submit issues without signing in |
@@ -46,7 +46,8 @@ Clicking an issue title opens the slide-over. Clicking the issue ID navigates to
 3. Configure enabled statuses and unique weights.
 4. Manage project members from `/projects/:id?tab=users` (reusing the **Add existing user** and **Invite link** slide-over sheets from Team & Access) with owner, editor, or viewer roles.
 5. Configure shared webhook URLs and SMTP defaults in `/integrations`, then turn providers **On** and set per-project status rules (including **Deleted**), comment/`@mention` toggles, and email branding in `/projects/:id?tab=integrations`.
-6. Create, import, or ingest issues.
+6. Generate the project's ingest key in `/projects/:id?tab=ingest-keys`.
+7. Create, import, or ingest issues.
 
 ## Role Matrix
 

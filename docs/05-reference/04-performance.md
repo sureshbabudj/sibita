@@ -24,51 +24,65 @@ Sibita is optimized for low memory and small deployments, not distributed throug
 
 | Dimension | Guidance |
 | --- | --- |
-| Memory | 64–128 MiB is practical for small deployments |
-| CPU | 0.5–1 CPU handles a small team or moderate public intake |
+| Memory | 80 MiB holds up to 1,000 load-test users; 128 MiB is recommended for headroom |
+| CPU | 1 CPU sustains about 800 requests per second on the test workload |
 | SQLite | One local persistent file |
 | Horizontal scaling | Not supported against one SQLite file |
 
-## Measured Docker Profiles
+## Measured Docker Profile
 
-Latest run (single-binary `sibita-bench` `linux/arm64` image: `14.74 MB` unpacked / `3.49 MB` compressed, after replacing `tower_governor` with direct `governor` `0.10.4` + `RwLock<Arc<...>>` live settings and gating `Notifier::enqueue` behind an `AtomicBool`):
+Measured on 30 December 2026 in a `linux/arm64` container limited to `80 MiB` and `1 CPU` (no swap), on Docker Desktop on a Mac. Each run lasted 30 seconds against a fresh copy of the same database: 50 projects, 1,000 users, and 5,000 issues. A "user" is a concurrent load-test client that pauses 50–200 ms between requests, so users are not requests per second.
 
 ```mermaid
 xychart-beta horizontal
-    title "Throughput by Load Profile (req/s)"
-    x-axis ["64M/0.5C 200VU", "128M/1C 200VU", "128M/1C 400VU", "80M/1C 1000VU", "80M/1C 1425VU", "80M/1C 1499VU (20s)", "80M/1C 1500VU (OOM)"]
+    title "Median Throughput by Concurrent Users (req/s)"
+    x-axis ["200 users", "400 users", "1000 users", "1425 users"]
     y-axis "Throughput (req/s)" 0 --> 900
-    bar [368.5, 758.4, 814.3, 827.4, 810.2, 841.8, 0]
-    line [368.5, 758.4, 814.3, 827.4, 810.2, 841.8, 0]
+    bar [804, 819, 786, 783]
 ```
 
 ```mermaid
 xychart-beta horizontal
-    title "Peak Memory Usage by Load Profile (MiB)"
-    x-axis ["64M/0.5C 200VU", "128M/1C 200VU", "128M/1C 400VU", "80M/1C 1000VU", "80M/1C 1425VU", "80M/1C 1499VU (20s)", "80M/1C 1500VU (OOM)"]
+    title "Highest Peak Memory by Concurrent Users (MiB)"
+    x-axis ["200 users", "400 users", "1000 users", "1425 users"]
     y-axis "Peak Memory (MiB)" 0 --> 90
-    bar [33.17, 33.69, 38.64, 56.23, 74.95, 77.78, 80]
+    bar [34.25, 41.73, 63.83, 80]
 ```
 
-The `1500 VU` profile is plotted at `0 req/s` because the container was OOM-killed before the run completed. Peak memory uses the highest sample for range profiles; the `1500 VU` bar is the container limit (`80 MiB`), with the last sample at `74.01 MiB`.
+| Users | Runs completed | Peak memory | Issue list p50 / p95 | Issue detail p50 / p95 |
+| --- | --- | --- | --- | --- |
+| 200 | 6 of 6 | 15–34 MiB | 82 / 139 ms | 233 / 356 ms |
+| 400 | 3 of 3 | 42 MiB | 231 / 315 ms | 688 / 872 ms |
+| 1,000 | 3 of 3 | 46–64 MiB | 730 / 927 ms | 2.2 / 2.6 s |
+| 1,425 | **3 of 6** | up to 80 MiB | 1.1 / 1.3 s | 3.2 / 3.6 s |
 
-Key results by profile:
+Key results:
 
-- **64 MiB, 0.5 CPU, 200 VUs (60s):** `logs=1`, `notifier_drops=0`, zero OOMs and zero HTTP 500s; `0` net errors / `3` `503`s.
-- **128 MiB, 1 CPU, 200 VUs (60s):** `ticket_details` p50 `276.8 ms`, `create_ticket` p50 `180.8 ms`; `0` net errors / `7` `503`s; `16.70 MiB` average memory.
-- **128 MiB, 1 CPU, 400 VUs (30s):** zero OOMs, CPU-bound at `100.3%`; `133` net errors / `6` `503`s; `24.21 MiB` average memory.
-- **80 MiB, 1 CPU, 1,000 VUs (30s):** zero OOMs and zero HTTP 500s; `397–629` net errors / `5–8` `503`s; peak `45.42–56.23 MiB`, average `42.18–43.42 MiB`.
-- **80 MiB, 1 CPU, 1,425 VUs (30s):** highest verified sustained 30s run (`OOMKilled=false`, exit `0`).
-- **80 MiB, 1 CPU, 1,499 VUs (20s / 30s):** survives 20s (`1,498` hit `79.98 MiB`, average `63.11 MiB`); OOMs at 30s (`exit=137`).
-- **80 MiB, 1 CPU, 1,500 VUs (30s):** OOM above `80 MiB` (`74.01 MiB` last sample); container killed (`OOMKilled=true`, exit `137`).
+- **Throughput is CPU-bound** at about 800 req/s. More users add waiting time, not throughput.
+- **1,425 users is not reliable at 80 MiB.** Three of six runs were OOM-killed. Figures for that row come from the runs that survived. The previous build behaved the same way.
+- **At 128 MiB, 1,425 users completed 6 of 6 runs** (`782–809 req/s`, peak `62–80 MiB`, no network errors). Use this limit if you expect heavy bursts; `docker-compose.yml` already does.
+- **Up to 1,000 users**, every run completed with no network errors and at most 8 `503` responses.
+- **Responsiveness:** at 200 users most requests finish within a few hundred milliseconds. From 1,000 users, opening an issue takes seconds.
 
-Notifier fix verification (`64 MiB / 0.5 CPU / 200 VUs / 60s`): `notifier_drops` fell from `~2,000` to `0` (`logs=1`, only `Sibita listening`), while throughput remained `368.5 req/s` vs the pre-integrations `385.4 req/s` baseline (showing the remaining `~4.4%` difference is not caused by notifier queue spam).
+Peak memory varies between runs because a concurrent `login` or `change_password` Argon2id hash reserves about `19 MiB`. That this causes the failures at 1,425 users is a likely explanation, not a confirmed one.
 
-Because Argon2id reserves `~19 MiB` during a concurrent `login`/`change_password` hash, peak RAM fluctuates by ~`18 MiB` depending on whether a hash coincides with peak socket buffers (e.g., `1,375` VUs peaked at `59.07 MiB` vs `1,400` VUs at `76.81 MiB`). `1,425` VUs is the highest verified 30s non-OOM run; `1,375` VUs leaves ~`21 MiB` of headroom.
+The workload covers login, issue lists, details, creation, updates, comments, work logs, votes, watches, deletion, and password changes, with notifications disabled. It does not exercise public `/ingest` or search. Profiles with 64 MiB or 0.5 CPU have not been re-measured on this build.
 
-The benchmark used an expanded issue-management workload and disabled Discord delivery.
+## Search
 
-The practical ceiling for consistently responsive interactions was approximately 200–350 continuously hammering clients on a 1 CPU host. Human traffic is substantially less concentrated, but hardware, data volume, and workload distributions should be measured for the deployment.
+Search scans the matching issues with SQL `LIKE`; there is no search index. Timed separately for a superadmin, who searches every project:
+
+| Issues | Single search (p50) | 20 searches at once |
+| --- | --- | --- |
+| 5,000 | 2–5 ms | 16 ms |
+| 50,000 | 12–21 ms | 242 ms, delaying other requests |
+
+## Image Size
+
+| Measure | Size |
+| --- | --- |
+| Compressed (`docker save \| gzip -9`) | about `3.76 MB` |
+| Unpacked (`docker images`) | about `15.1 MB` |
 
 ## Rate Limiter Trade-off
 
@@ -78,6 +92,8 @@ Ingest, auth, and invite rate limiters use direct `governor` (`DefaultKeyedRateL
 - `retain_recent()` and `shrink_to_fit()` run on all three limiters inside the 300 s maintenance loop.
 
 ## Optimization Evidence
+
+Recorded on an earlier build; not re-measured.
 
 | Optimization | Result |
 | --- | --- |
@@ -100,7 +116,11 @@ At 128 MiB and 1 CPU with 200 VUs, ticket detail p50 latency improved from 344.9
 
 ## Reproduction
 
+The published figures used the same seed data and `scripts/loadtest.mjs`, with the database on a Docker volume. The bundled script runs a similar profile:
+
 ```bash
+MEM_LIMIT=80m CPU_LIMIT=1 DURATION=30 VUS=200 ./scripts/bench-docker.sh
+
 ./scripts/bench-docker.sh
 
 MEM_LIMIT=64m CPU_LIMIT=0.5 DURATION=60 VUS=200 \

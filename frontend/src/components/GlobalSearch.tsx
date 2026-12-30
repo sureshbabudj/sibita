@@ -9,10 +9,13 @@ import {
   TagIcon,
   TicketIcon,
 } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { useDebounced } from "@/hooks/useDebounced";
 import type { Theme } from "@/hooks/useTheme";
+import { api } from "@/lib/api";
 import type { KindRecord, ProjectRecord, Ticket } from "@/types";
 
 export function GlobalSearch({
@@ -53,26 +56,15 @@ export function GlobalSearch({
 
   const q = query.trim().toLowerCase();
 
-  const matchedTickets = useMemo(() => {
-    const list = !q
-      ? tickets.slice(0, 5)
-      : tickets.filter((t) =>
-          [
-            String(t.id),
-            t.project_name,
-            t.kind_name,
-            t.kind_key,
-            t.status_name,
-            t.status_key,
-            t.name,
-            t.email,
-            t.title,
-            t.description,
-            t.priority,
-          ].some((v) => v.toLowerCase().includes(q)),
-        );
-    return list.slice(0, 6);
-  }, [tickets, q]);
+  // Searched on the server so issues beyond the loaded roster are found too.
+  const search = useDebounced(q);
+  const searchQuery = useQuery({
+    queryKey: ["tickets", "search", search],
+    queryFn: () => api.listTickets({ q: search, limit: 6 }),
+    enabled: open && search !== "",
+  });
+  const matchedTickets = q ? (searchQuery.data ?? []) : tickets.slice(0, 5);
+  const searching = q !== "" && (search !== q || searchQuery.isFetching);
 
   const matchedProjects = useMemo(
     () =>
@@ -154,14 +146,16 @@ export function GlobalSearch({
         <div className="max-h-[26rem] space-y-4 overflow-y-auto p-3">
           <Section title="Issues">
             {matchedTickets.length === 0 ? (
-              <p className="px-2 py-2 text-xs text-ink-400">No matches</p>
+              <p className="px-2 py-2 text-xs text-ink-400">
+                {searching ? "Searching…" : "No matches"}
+              </p>
             ) : (
               matchedTickets.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() =>
-                    go(`/issues?q=${encodeURIComponent(t.title || t.description || t.name || String(t.id))}`)
+                    go(`/issues?q=${encodeURIComponent(`#${t.id}`)}`)
                   }
                   className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition-colors hover:bg-ink-850"
                 >

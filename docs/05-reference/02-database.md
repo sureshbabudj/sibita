@@ -19,6 +19,8 @@ Sibita uses SQLite with SQLx migrations and WAL journaling.
 | `0004_ticket_title_description.sql` | Adds title and renames description |
 | `0005_integrations.sql` | Adds `global_integrations` and `project_integrations` |
 | `0006_app_settings.sql` | Adds single-row `app_settings` for live runtime settings |
+| `0007_password_resets.sql` | Adds password reset tokens |
+| `0008_project_ingest_keys.sql` | Adds `project_ingest_keys` |
 
 ## Core Tables
 
@@ -37,6 +39,7 @@ Sibita uses SQLite with SQLx migrations and WAL journaling.
 | `audit_events` | Administrative and security audit history |
 | `global_integrations` | Global notification provider settings |
 | `project_integrations` | Per-project integration mode (`inherit`, `override`, `disabled`) |
+| `project_ingest_keys` | Up to two ingest keys per project with last-used time |
 | `app_settings` | Single-row (`id = 1`) runtime limits, TTLs, and timeouts |
 
 ## Ticket Detail Tables

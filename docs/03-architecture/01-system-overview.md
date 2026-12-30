@@ -63,7 +63,7 @@ flowchart TB
 | --- | --- | --- |
 | `/` and `/docs` | Not required | Same-origin SPA assets |
 | `/health` | Not required | Not a browser mutation |
-| `/ingest` | Shared app key | Cross-origin POST and OPTIONS allowed |
+| `/ingest` | Project key or optional shared key | Cross-origin POST and OPTIONS allowed |
 | `/api/auth/*` | Cookie where applicable | Same-origin only |
 | `/api/*` | Cookie or project role | Same-origin only |
 
