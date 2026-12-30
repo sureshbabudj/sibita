@@ -10,9 +10,11 @@ import { MermaidDiagram } from "./MermaidDiagram";
 export function DocMarkdown({
   content,
   onInternalLink,
+  resolveInternalHref,
 }: {
   content: string;
   onInternalLink: (href: string) => void;
+  resolveInternalHref?: (href: string) => string;
 }) {
   const blocks = parseBlocks(content);
   return (
@@ -31,7 +33,7 @@ export function DocMarkdown({
         }
         if (block.type === "heading") {
           const id = slugifyHeading(block.text);
-          const inner = renderInline(block.text, onInternalLink);
+          const inner = renderInline(block.text, onInternalLink, resolveInternalHref);
           if (block.level === 1) {
             return (
               <h1
@@ -71,7 +73,9 @@ export function DocMarkdown({
               className="my-4 rounded-r-md border-l-2 border-primary bg-secondary/40 px-4 py-2 text-muted-foreground"
             >
               {block.lines.map((line, j) => (
-                <p key={j}>{renderInline(line, onInternalLink)}</p>
+                <p key={j}>
+                  {renderInline(line, onInternalLink, resolveInternalHref)}
+                </p>
               ))}
             </blockquote>
           );
@@ -80,7 +84,9 @@ export function DocMarkdown({
           return (
             <ul key={i} className="my-3 list-disc space-y-1 pl-6">
               {block.items.map((item, j) => (
-                <li key={j}>{renderInline(item, onInternalLink)}</li>
+                <li key={j}>
+                  {renderInline(item, onInternalLink, resolveInternalHref)}
+                </li>
               ))}
             </ul>
           );
@@ -89,7 +95,9 @@ export function DocMarkdown({
           return (
             <ol key={i} className="my-3 list-decimal space-y-1 pl-6">
               {block.items.map((item, j) => (
-                <li key={j}>{renderInline(item, onInternalLink)}</li>
+                <li key={j}>
+                  {renderInline(item, onInternalLink, resolveInternalHref)}
+                </li>
               ))}
             </ol>
           );
@@ -108,7 +116,7 @@ export function DocMarkdown({
                         key={j}
                         className="px-3 py-2.5 font-semibold whitespace-nowrap"
                       >
-                        {renderInline(h, onInternalLink)}
+                        {renderInline(h, onInternalLink, resolveInternalHref)}
                       </th>
                     ))}
                   </tr>
@@ -118,7 +126,7 @@ export function DocMarkdown({
                     <tr key={r} className="hover:bg-secondary/25">
                       {row.map((cell, c) => (
                         <td key={c} className="px-3 py-2 align-top">
-                          {renderInline(cell, onInternalLink)}
+                          {renderInline(cell, onInternalLink, resolveInternalHref)}
                         </td>
                       ))}
                     </tr>
@@ -130,7 +138,7 @@ export function DocMarkdown({
         }
         return (
           <p key={i} className={cn("whitespace-pre-wrap")}>
-            {renderInline(block.text, onInternalLink)}
+            {renderInline(block.text, onInternalLink, resolveInternalHref)}
           </p>
         );
       })}
@@ -334,6 +342,7 @@ const INLINE_RE =
 function renderInline(
   text: string,
   onInternalLink: (href: string) => void,
+  resolveInternalHref?: (href: string) => string,
 ): ReactNode[] {
   return text.split(INLINE_RE).map((part, idx) => {
     if (part.startsWith("`") && part.endsWith("`") && part.length >= 2) {
@@ -369,11 +378,15 @@ function renderInline(
       const isInternal =
         href.startsWith("/docs/") || href.startsWith("./") || href.startsWith("../");
       if (isInternal) {
+        const resolvedHref = resolveInternalHref ? resolveInternalHref(href) : href;
         return (
           <a
             key={idx}
-            href={href}
+            href={resolvedHref}
             onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+                return;
+              }
               e.preventDefault();
               onInternalLink(href);
             }}

@@ -22,7 +22,7 @@ order: 3
 | `npm ci` | Install locked dependencies |
 | `npm run dev` | Start Vite |
 | `npm run build` | Type-check and build production assets |
-| `npm run build:docs` | Build the standalone GitHub Pages documentation site |
+| `npm run build:docs` | Build the pre-rendered standalone GitHub Pages documentation site (base defaults to `/sibita/`, override with `VITE_DOCS_BASE`) |
 | `npm test` | Run Vitest once |
 | `npm run lint` | Run ESLint |
 | `npm run format:check` | Check Prettier formatting |

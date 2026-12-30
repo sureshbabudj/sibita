@@ -29,7 +29,9 @@ docker run -d \
   sibita
 ```
 
-Bind the container to loopback and place a TLS reverse proxy in front of it.
+`--memory=128m` leaves comfortable headroom; the image is verified down to `80 MiB` / `1 CPU` (`./deploy.sh` uses that limit).
+
+Bind the container to loopback and place a TLS reverse proxy in front of it. The repository also includes `docker-compose.yml` for the published image with the same limits and volume. Copy `.env.example` to `.env`, fill in the required values, then run `docker compose up -d`. After first boot, remove `BOOTSTRAP_ADMIN_*` from `.env` and run `docker compose up -d --force-recreate`.
 
 ## Reverse Proxy Requirements
 

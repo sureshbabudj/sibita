@@ -134,3 +134,5 @@ jobs:
 
       - name: Publish documentation to gh-pages
         run: ./scripts/deploy-docs-github-pages.sh
+        env:
+          VITE_DOCS_BASE: ${{ vars.VITE_DOCS_BASE || '/sibita/' }}

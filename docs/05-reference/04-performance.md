@@ -33,15 +33,34 @@ Sibita is optimized for low memory and small deployments, not distributed throug
 
 Latest run (single-binary `sibita-bench` `linux/arm64` image: `14.74 MB` unpacked / `3.49 MB` compressed, after replacing `tower_governor` with direct `governor` `0.10.4` + `RwLock<Arc<...>>` live settings and gating `Notifier::enqueue` behind an `AtomicBool`):
 
-| Profile | Peak / Avg memory | Throughput | Net errs / 5xx | Key result |
-| --- | ---: | ---: | ---: | --- |
-| `64 MiB`, `0.5 CPU`, 200 VUs (60s) | 33.17 MiB | 368.5 req/s | 0 / 3 (`503`) | `logs=1`, `notifier_drops=0`, zero OOMs / 500s |
-| `128 MiB`, `1 CPU`, 200 VUs (60s) | 33.69 / 16.70 MiB | 758.4 req/s | 0 / 7 (`503`) | `ticket_details` p50 `276.8 ms`, `create_ticket` p50 `180.8 ms` |
-| `128 MiB`, `1 CPU`, 400 VUs (30s) | 38.64 / 24.21 MiB | 814.3 req/s | 133 / 6 (`503`) | Zero OOMs; CPU-bound at `100.3%` |
-| `80 MiB`, `1 CPU`, 1,000 VUs (30s) | 45.42–56.23 / 42.18–43.42 MiB | 813.3–841.5 req/s | 397–629 / 5–8 (`503`) | Zero OOMs, zero HTTP 500s |
-| `80 MiB`, `1 CPU`, 1,425 VUs (30s) | 74.95 MiB | 810.2 req/s | — | Highest verified sustained 30s run (`OOMKilled=false`, exit `0`) |
-| `80 MiB`, `1 CPU`, 1,499 VUs (20s / 30s) | 63.11 / 77.78 MiB | 841.8 req/s (20s) | — | Survives 20s (`1,498` hit `79.98 MiB`); OOMs at 30s (`exit=137`) |
-| `80 MiB`, `1 CPU`, 1,500 VUs (30s) | OOM above 80 MiB (74.01 MiB last sample) | N/A | OOM | Container killed (`OOMKilled=true`, exit `137`) |
+```mermaid
+xychart-beta horizontal
+    title "Throughput by Load Profile (req/s)"
+    x-axis ["64M/0.5C 200VU", "128M/1C 200VU", "128M/1C 400VU", "80M/1C 1000VU", "80M/1C 1425VU", "80M/1C 1499VU (20s)", "80M/1C 1500VU (OOM)"]
+    y-axis "Throughput (req/s)" 0 --> 900
+    bar [368.5, 758.4, 814.3, 827.4, 810.2, 841.8, 0]
+    line [368.5, 758.4, 814.3, 827.4, 810.2, 841.8, 0]
+```
+
+```mermaid
+xychart-beta horizontal
+    title "Peak Memory Usage by Load Profile (MiB)"
+    x-axis ["64M/0.5C 200VU", "128M/1C 200VU", "128M/1C 400VU", "80M/1C 1000VU", "80M/1C 1425VU", "80M/1C 1499VU (20s)", "80M/1C 1500VU (OOM)"]
+    y-axis "Peak Memory (MiB)" 0 --> 90
+    bar [33.17, 33.69, 38.64, 56.23, 74.95, 77.78, 80]
+```
+
+The `1500 VU` profile is plotted at `0 req/s` because the container was OOM-killed before the run completed. Peak memory uses the highest sample for range profiles; the `1500 VU` bar is the container limit (`80 MiB`), with the last sample at `74.01 MiB`.
+
+Key results by profile:
+
+- **64 MiB, 0.5 CPU, 200 VUs (60s):** `logs=1`, `notifier_drops=0`, zero OOMs and zero HTTP 500s; `0` net errors / `3` `503`s.
+- **128 MiB, 1 CPU, 200 VUs (60s):** `ticket_details` p50 `276.8 ms`, `create_ticket` p50 `180.8 ms`; `0` net errors / `7` `503`s; `16.70 MiB` average memory.
+- **128 MiB, 1 CPU, 400 VUs (30s):** zero OOMs, CPU-bound at `100.3%`; `133` net errors / `6` `503`s; `24.21 MiB` average memory.
+- **80 MiB, 1 CPU, 1,000 VUs (30s):** zero OOMs and zero HTTP 500s; `397–629` net errors / `5–8` `503`s; peak `45.42–56.23 MiB`, average `42.18–43.42 MiB`.
+- **80 MiB, 1 CPU, 1,425 VUs (30s):** highest verified sustained 30s run (`OOMKilled=false`, exit `0`).
+- **80 MiB, 1 CPU, 1,499 VUs (20s / 30s):** survives 20s (`1,498` hit `79.98 MiB`, average `63.11 MiB`); OOMs at 30s (`exit=137`).
+- **80 MiB, 1 CPU, 1,500 VUs (30s):** OOM above `80 MiB` (`74.01 MiB` last sample); container killed (`OOMKilled=true`, exit `137`).
 
 Notifier fix verification (`64 MiB / 0.5 CPU / 200 VUs / 60s`): `notifier_drops` fell from `~2,000` to `0` (`logs=1`, only `Sibita listening`), while throughput remained `368.5 req/s` vs the pre-integrations `385.4 req/s` baseline (showing the remaining `~4.4%` difference is not caused by notifier queue spam).
 

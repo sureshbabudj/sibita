@@ -1,10 +1,13 @@
 import type { DocPage } from "./types";
 
-const rawModules = import.meta.glob<string>("../../../docs/**/*.md", {
-  query: "?raw",
-  import: "default",
-  eager: true,
-});
+const rawModules = import.meta.glob<string>(
+  ["../../../docs/**/*.md", "../../../CONTRIBUTING.md", "../../../SECURITY.md"],
+  {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  },
+);
 
 const SECTION_ORDER: Record<string, number> = {
   Overview: 1,
@@ -12,6 +15,25 @@ const SECTION_ORDER: Record<string, number> = {
   Architecture: 3,
   Operations: 4,
   Reference: 5,
+  Community: 6,
+};
+
+const ROOT_PAGES: Record<
+  string,
+  Pick<DocPage, "slug" | "section" | "title" | "order">
+> = {
+  "CONTRIBUTING.md": {
+    slug: "community/contributing",
+    section: "Community",
+    title: "Contributing",
+    order: 1,
+  },
+  "SECURITY.md": {
+    slug: "community/security",
+    section: "Community",
+    title: "Security Policy",
+    order: 2,
+  },
 };
 
 function formatLabel(raw: string): string {
@@ -45,17 +67,22 @@ function parseFrontmatter(content: string): {
 export const ALL_DOCS: DocPage[] = Object.entries(rawModules)
   .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }))
   .map(([filePath, content]) => {
-    const sourcePath = filePath.replace("../../../docs/", "");
+    const sourcePath = filePath.startsWith("../../../docs/")
+      ? filePath.slice("../../../docs/".length)
+      : filePath.replace(/^\.\.\/\.\.\/\.\.\//, "");
     const relative = sourcePath.replace(/\.md$/, "");
     const parts = relative.split("/");
+    const rootPage = ROOT_PAGES[sourcePath];
     const section = parts.length > 1 ? formatLabel(parts[0]) : "Reference";
     const fileSlug = parts[parts.length - 1];
     const { metadata, body } = parseFrontmatter(content);
     const headingMatch = body.match(/^#\s+(.+)$/m);
     const title =
+      rootPage?.title ??
       metadata.title ??
       (headingMatch ? headingMatch[1].trim() : formatLabel(fileSlug));
     const slug =
+      rootPage?.slug ??
       metadata.slug ??
       relative
         .split("/")
@@ -66,10 +93,10 @@ export const ALL_DOCS: DocPage[] = Object.entries(rawModules)
       id: relative,
       sourcePath,
       slug,
-      section: metadata.section ?? section,
+      section: rootPage?.section ?? metadata.section ?? section,
       title,
       content: body,
-      order: Number.parseInt(metadata.order ?? "", 10) || 0,
+      order: rootPage?.order ?? (Number.parseInt(metadata.order ?? "", 10) || 0),
     };
   })
   .sort((a, b) => {
@@ -99,8 +126,10 @@ export function resolveDocHref(
   }
 
   const targetSource = `${sourceParts.join("/")}.md`;
-  const target = docs.find((doc) => doc.sourcePath === targetSource);
-  return target ? `/docs/${target.slug}${hash}` : null;
+  const target =
+    docs.find((doc) => doc.sourcePath === targetSource) ??
+    docs.find((doc) => doc.sourcePath === targetSource.replace(/^docs\//, ""));
+  return target ? `/docs/${target.slug}/${hash}` : null;
 }
 
 export function searchDocs(docs: DocPage[], rawQuery: string): DocPage[] {

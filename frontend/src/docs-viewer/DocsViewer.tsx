@@ -16,6 +16,10 @@ import { ALL_DOCS, resolveDocHref, searchDocs } from "./loadDocs";
 import type { DocPage } from "./types";
 import { useTheme } from "@/hooks/useTheme";
 
+function docPath(doc: DocPage): string {
+  return `/docs/${doc.slug}/`;
+}
+
 export function DocsViewer({
   isAuthed,
   standalone = false,
@@ -40,7 +44,7 @@ export function DocsViewer({
 
   useEffect(() => {
     if (ALL_DOCS.length && !routeSlug) {
-      navigate(`/docs/${ALL_DOCS[0].slug}`, { replace: true });
+      navigate(docPath(ALL_DOCS[0]), { replace: true });
     }
   }, [navigate, routeSlug]);
 
@@ -79,9 +83,14 @@ export function DocsViewer({
       ? ALL_DOCS[currentIndex + 1]
       : null;
 
+  useEffect(() => {
+    if (!currentDoc) return;
+    document.title = `${currentDoc.title} · Sibita Documentation`;
+  }, [currentDoc]);
+
   const openDoc = (doc: DocPage) => {
     setQuery("");
-    navigate(`/docs/${doc.slug}`);
+    navigate(docPath(doc));
     window.scrollTo({ top: 0 });
   };
 
@@ -98,6 +107,13 @@ export function DocsViewer({
     } else {
       window.scrollTo({ top: 0 });
     }
+  };
+
+  const resolveInternalHref = (href: string) => {
+    if (!currentDoc) return href;
+    const target = resolveDocHref(ALL_DOCS, currentDoc, href);
+    if (!target) return href;
+    return `${import.meta.env.BASE_URL}${target.replace(/^\/+/, "")}`;
   };
 
   if (!currentDoc) {
@@ -157,18 +173,21 @@ export function DocsViewer({
                 <ul className="space-y-0.5">
                   {docs.map((doc) => (
                     <li key={doc.id}>
-                      <button
-                        type="button"
-                        onClick={() => openDoc(doc)}
+                      <Link
+                        to={docPath(doc)}
+                        onClick={() => {
+                          setQuery("");
+                          window.scrollTo({ top: 0 });
+                        }}
                         className={cn(
-                          "w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
+                          "block w-full rounded-md px-2.5 py-1.5 text-left text-xs transition-colors",
                           doc.id === currentDoc.id
                             ? "bg-primary/12 font-semibold text-primary"
                             : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                         )}
                       >
                         {doc.title}
-                      </button>
+                      </Link>
                     </li>
                   ))}
                 </ul>
@@ -188,7 +207,14 @@ export function DocsViewer({
                 {isAuthed ? "Back to workspace" : "Sign in to workspace"}
               </Link>
             ) : (
-              <span className="text-xs text-muted-foreground">Sibita documentation</span>
+              <a
+                href="https://github.com/sureshbabudj/sibita"
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                GitHub repository
+              </a>
             )}
             <button
               type="button"
@@ -238,11 +264,14 @@ export function DocsViewer({
             ) : (
               <div className="space-y-3">
                 {filteredDocs.map((doc) => (
-                  <button
+                  <Link
                     key={doc.id}
-                    type="button"
-                    onClick={() => openDoc(doc)}
-                    className="w-full rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                    to={docPath(doc)}
+                    onClick={() => {
+                      setQuery("");
+                      window.scrollTo({ top: 0 });
+                    }}
+                    className="block w-full rounded-xl border border-border bg-card p-5 text-left transition-colors hover:border-primary/40 hover:bg-secondary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
                     <div className="mb-2 flex items-center gap-2">
                       <FileTextIcon className="size-4 shrink-0 text-primary" aria-hidden />
@@ -259,7 +288,7 @@ export function DocsViewer({
                         query={query}
                       />
                     </p>
-                  </button>
+                  </Link>
                 ))}
               </div>
             )}
@@ -269,6 +298,7 @@ export function DocsViewer({
             <DocMarkdown
               content={currentDoc.content}
               onInternalLink={handleInternalLink}
+              resolveInternalHref={resolveInternalHref}
             />
           </article>
         )}
@@ -276,9 +306,9 @@ export function DocsViewer({
         {!query.trim() && (
         <div className="mt-12 flex items-stretch justify-between gap-4 border-t border-border pt-6">
           {prevDoc ? (
-            <button
-              type="button"
-              onClick={() => openDoc(prevDoc)}
+            <Link
+              to={docPath(prevDoc)}
+              onClick={() => window.scrollTo({ top: 0 })}
               className="flex max-w-[48%] items-center gap-2 rounded-lg border border-transparent px-2 py-2 text-left text-xs transition-colors hover:border-border hover:bg-card"
             >
               <ChevronLeftIcon className="size-4 shrink-0 text-primary" aria-hidden />
@@ -290,15 +320,15 @@ export function DocsViewer({
                   {prevDoc.title}
                 </div>
               </div>
-            </button>
+            </Link>
           ) : (
             <span />
           )}
 
           {nextDoc ? (
-            <button
-              type="button"
-              onClick={() => openDoc(nextDoc)}
+            <Link
+              to={docPath(nextDoc)}
+              onClick={() => window.scrollTo({ top: 0 })}
               className="flex max-w-[48%] items-center justify-end gap-2 rounded-lg border border-transparent px-2 py-2 text-right text-xs transition-colors hover:border-border hover:bg-card"
             >
               <div>
@@ -310,7 +340,7 @@ export function DocsViewer({
                 </div>
               </div>
               <ChevronRightIcon className="size-4 shrink-0 text-primary" aria-hidden />
-            </button>
+            </Link>
           ) : (
             <span />
           )}

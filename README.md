@@ -10,6 +10,7 @@ Sibita is a self-hosted issue intake, triage, and project workspace for small te
 
 | | |
 | --- | --- |
+| Source code | https://github.com/sureshbabudj/sibita |
 | Documentation | https://sureshbabudj.github.io/sibita/ |
 | Container image | `ghcr.io/sureshbabudj/sibita` |
 | Runtime | Rust + Axum + SQLite |
@@ -39,6 +40,8 @@ flowchart LR
     API --> Discord["Discord webhook"]
 ```
 
+![Sibita Kanban board with swimlanes for Backlog, New, Triage, In Progress, Review, and Done](./docs/assets/kanban.png)
+
 ## Quick Start with Docker
 
 Pull and run the published multi-architecture image:
@@ -62,6 +65,15 @@ docker run -d \
   ghcr.io/sureshbabudj/sibita:latest
 ```
 
+`--memory=128m` leaves comfortable headroom for attachments and traffic bursts; the image is tested down to `80 MiB` / `1 CPU` (`./deploy.sh` uses `80m`).
+
+Or use the included `docker-compose.yml` with the same limits and volume:
+
+```bash
+cp .env.example .env   # set APP_INGEST_KEY, ALLOWED_ORIGINS, and first-boot admin values
+docker compose up -d
+```
+
 Open `https://sibita.example.com` behind an HTTPS reverse proxy.
 
 Create the initial superadmin on the first container start by setting all three bootstrap variables:
@@ -72,7 +84,7 @@ BOOTSTRAP_ADMIN_USERNAME=admin
 BOOTSTRAP_ADMIN_PASSWORD=replace-with-a-strong-password
 ```
 
-Bootstrap runs only when the `users` table is empty. Remove all three `BOOTSTRAP_ADMIN_*` variables together after the account is created (removing only the password causes startup to fail). The published distroless image does not include a shell or bootstrap CLI.
+Bootstrap runs only when the `users` table is empty. Remove all three `BOOTSTRAP_ADMIN_*` variables together after the account is created (removing only the password causes startup to fail). The published distroless image does not include a shell or bootstrap CLI. With Compose, delete those lines from `.env` and run `docker compose up -d --force-recreate`.
 
 ## Deploy with Coolify
 
@@ -156,7 +168,7 @@ Build artifacts:
 | Artifact | Output |
 | --- | --- |
 | Application | `frontend/build/` |
-| Standalone documentation | `frontend/docs-build/` |
+| Standalone documentation | `frontend/docs-build/` (pre-rendered `index.html` per docs route; base defaults to `/sibita/`, override with `VITE_DOCS_BASE`) |
 | Docker application assets | Embedded in the Rust binary |
 
 ## Documentation
@@ -190,14 +202,15 @@ Pushes to `master` trigger the Docker workflow and publish the standalone docume
 
 ## Backups
 
-Back up SQLite with the online backup command:
+Back up SQLite from the host against the bind-mounted data directory:
 
 ```bash
-sqlite3 /data/tickets.db \
-  ".backup '/backups/tickets-$(date +%F-%H%M%S).db'"
+mkdir -p backups
+sqlite3 ./data/tickets.db \
+  ".backup './backups/tickets-$(date +%F-%H%M%S).db'"
 ```
 
-Keep environment configuration and secrets in your secret manager or deployment system. The React and Rust artifacts are reproducible; the SQLite database is application state.
+The published distroless image has no shell or `sqlite3` binary, so run backups on the host rather than with `docker exec sibita ...`. Keep environment configuration and secrets in your secret manager or deployment system. The React and Rust artifacts are reproducible; the SQLite database is application state.
 
 ## Repository Layout
 
@@ -208,6 +221,10 @@ docs/        Markdown documentation source
 scripts/     Deployment and benchmark scripts
 .github/     Container and GitHub Pages workflows
 ```
+
+## Contributing and Security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and pull request guidelines. Report vulnerabilities privately according to [SECURITY.md](SECURITY.md) — please do not open a public issue for security problems.
 
 ## License
 

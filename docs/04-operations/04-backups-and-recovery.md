@@ -9,14 +9,15 @@ order: 6
 
 ## Create an Online Backup
 
-Never copy a live SQLite database file or WAL file with `cp` or `tar` while writes are active. Use SQLite backup support:
+Never copy a live SQLite database file or WAL file with `cp` or `tar` while writes are active. Use SQLite backup support on the host against the bind-mounted data directory:
 
 ```bash
-sqlite3 /data/tickets.db \
-  ".backup '/backups/tickets-$(date +%F-%H%M%S).db'"
+mkdir -p backups
+sqlite3 ./data/tickets.db \
+  ".backup './backups/tickets-$(date +%F-%H%M%S).db'"
 ```
 
-For Docker, run the command with access to the same data volume.
+The published image is distroless and contains no shell or `sqlite3` binary, so `docker exec sibita sqlite3 ...` is not available. For native deployments, substitute the host database path.
 
 ## Backup Scope
 

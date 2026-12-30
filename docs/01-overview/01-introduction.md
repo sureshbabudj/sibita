@@ -63,6 +63,8 @@ flowchart LR
 
 ## Start Here
 
+Repository: [github.com/sureshbabudj/sibita](https://github.com/sureshbabudj/sibita)
+
 | Goal | Read |
 | --- | --- |
 | Install and run Sibita | [Setup and installation](../02-getting-started/01-setup-and-installation.md) |
@@ -71,5 +73,7 @@ flowchart LR
 | Understand the implementation | [System architecture](../03-architecture/01-system-overview.md) |
 | Operate in production | [Deployment](../04-operations/02-deployment.md) |
 | Integrate through HTTP | [API reference](../05-reference/01-api.md) |
+| Contribute or report an issue | [GitHub repository](https://github.com/sureshbabudj/sibita) |
+| Read contribution guidelines | [Contributing](/docs/community/contributing/) |
+| Report a vulnerability privately | [Security Policy](/docs/community/security/) |
 
-```

@@ -1,5 +1,6 @@
 /**
- * Zero-dependency, theme-aware SVG renderer for Mermaid `flowchart`, `graph`, and `erDiagram` blocks
+ * Zero-dependency, theme-aware SVG renderer for Mermaid `flowchart`, `graph`, `erDiagram`, `sequenceDiagram`,
+ * and `xychart-beta` blocks
  * (supports LR/TB/TD directions, labeled edges, box/rounded/cylinder nodes, subgraphs, and ER relationships).
  * Keeps total docs compressed size well under the 0.5 MB cap without bundling mermaid.js (~1.1 MB gzip).
  * Falls back cleanly to a formatted <pre> block for unsupported Mermaid syntax.
@@ -7,6 +8,7 @@
 
 import { cloneElement, useState, type ReactElement, type SVGProps } from "react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { XyChart } from "./XyChart";
 
 type NodeShape = "rect" | "round" | "cylinder";
 
@@ -580,6 +582,9 @@ function computeLayout(flow: ParsedFlow) {
 export function MermaidDiagram({ chart }: { chart: string }) {
   const [open, setOpen] = useState(false);
   const firstLine = chart.trimStart().split("\n")[0]?.trim() ?? "";
+  if (/^xychart-beta(?:\s|$)/i.test(firstLine)) {
+    return <XyChart source={chart} />;
+  }
   if (/^sequenceDiagram$/i.test(firstLine)) {
     const sequence = parseSequenceDiagram(chart);
     if (!sequence) {

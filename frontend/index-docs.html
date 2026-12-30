@@ -6,6 +6,15 @@
     <meta name="theme-color" content="#1a6289" />
     <meta name="description" content="Sibita developer documentation" />
     <title>Sibita Documentation</title>
+    <script>
+      try {
+        if (localStorage.getItem("sibita_theme") === "dark") {
+          document.documentElement.classList.add("dark");
+        }
+      } catch {
+        // Storage can be unavailable in restricted browser contexts.
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>

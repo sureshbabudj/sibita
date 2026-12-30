@@ -54,6 +54,8 @@ docker run -d \
   sibita
 ```
 
+`--memory=128m` leaves comfortable headroom; the image is verified down to `80 MiB` / `1 CPU` (the limit used by `./deploy.sh`).
+
 4. Verify:
 
 ```bash
@@ -65,6 +67,18 @@ The deploy script provides the same flow with an 80 MiB memory limit:
 ```bash
 ./deploy.sh
 ```
+
+### Docker Compose
+
+For the published image, the repository includes `docker-compose.yml` with the same limits and data volume:
+
+```bash
+cp .env.example .env
+# Set APP_INGEST_KEY, ALLOWED_ORIGINS, and the BOOTSTRAP_ADMIN_* values on first boot.
+docker compose up -d
+```
+
+After the initial account exists, remove all three `BOOTSTRAP_ADMIN_*` lines from `.env` and run `docker compose up -d --force-recreate`.
 
 ## Native Binary
 

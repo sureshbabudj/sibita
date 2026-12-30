@@ -78,5 +78,6 @@ The docs viewer is a lazy route. It:
 - Renders headings, lists, tables, quotes, code blocks, and Mermaid diagrams.
 - Resolves relative Markdown links into `/docs/...` routes.
 - Searches titles and body text without a search service.
+- Pre-renders every standalone docs route to nested `index.html` files during `build:docs` using Vite SSR output and `react-dom/server`, then hydrates on the client.
 
 The documentation source remains plain Markdown and is also copied into the Docker build stage.
