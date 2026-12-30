@@ -1,4 +1,4 @@
-# Sibita
+# <img src="docs/assets/logo.svg" alt="" width="32" height="32"> Sibita
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 

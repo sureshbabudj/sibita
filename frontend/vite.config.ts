@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import tsconfigPaths from "vite-tsconfig-paths";
 import { docsSsg } from "./scripts/vite-plugin-docs-ssg";
+import { mermaidSvg } from "./scripts/vite-plugin-mermaid-svg";
 
 function normalizeBase(value: string): string {
   const trimmed = value.trim();
@@ -21,7 +22,13 @@ export default defineConfig(({ mode }) => {
 
   return {
     base: docs ? docsBase : "/",
-    plugins: [react(), tailwindcss(), tsconfigPaths(), ...(docs ? [docsSsg()] : [])],
+    plugins: [
+      mermaidSvg(),
+      react(),
+      tailwindcss(),
+      tsconfigPaths(),
+      ...(docs ? [docsSsg()] : []),
+    ],
     build: {
       outDir: docs ? "docs-build" : "build",
       emptyOutDir: true,

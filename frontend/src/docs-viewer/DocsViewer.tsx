@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon,
-  BookOpenIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   FileTextIcon,
@@ -10,6 +9,7 @@ import {
   SunIcon,
 } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/utils";
 import { DocMarkdown } from "./DocMarkdown";
 import { ALL_DOCS, resolveDocHref, searchDocs } from "./loadDocs";
@@ -128,7 +128,7 @@ export function DocsViewer({
     <div className="grid min-h-screen grid-cols-1 bg-background text-foreground md:grid-cols-[270px_minmax(0,1fr)]">
       <aside className="flex flex-col border-b border-border bg-sidebar px-5 py-5 md:sticky md:top-0 md:h-screen md:overflow-y-auto md:border-r md:border-b-0">
         <div className="mb-5 flex items-center gap-2">
-          <BookOpenIcon className="size-5 text-primary" aria-hidden />
+          <Logo className="size-6" />
           <span className="text-sm font-bold tracking-tight text-foreground">
             Sibita Docs
           </span>
@@ -346,6 +346,17 @@ export function DocsViewer({
           )}
         </div>
         )}
+        <footer className="mt-10 border-t border-border pt-6 text-center text-xs text-muted-foreground">
+          Crafted by{" "}
+          <a
+            href="https://sureshbabudj.blogspot.com/"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-primary hover:underline"
+          >
+            Suresh
+          </a>
+        </footer>
       </main>
     </div>
   );

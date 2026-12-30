@@ -76,6 +76,7 @@ The docs viewer is a lazy route. It:
 - Loads `docs/**/*.md` at build time through `import.meta.glob`.
 - Reads frontmatter for title, section, slug, and order.
 - Renders headings, lists, tables, quotes, code blocks, and Mermaid diagrams.
+- Pre-renders fenced Mermaid blocks to static SVG at build time with Pele, so no diagram runtime ships to the browser.
 - Resolves relative Markdown links into `/docs/...` routes.
 - Searches titles and body text without a search service.
 - Pre-renders every standalone docs route to nested `index.html` files during `build:docs` using Vite SSR output and `react-dom/server`, then hydrates on the client.

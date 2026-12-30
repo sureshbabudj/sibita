@@ -24,8 +24,8 @@ export function DocMarkdown({
           return <hr key={i} className="my-6 border-border" />;
         }
         if (block.type === "code") {
-          if (block.lang === "mermaid") {
-            return <MermaidDiagram key={i} chart={block.text} />;
+          if (block.lang === "mermaid-svg") {
+            return <MermaidDiagram key={i} svg={block.text} />;
           }
           return (
             <CodeBlock key={i} code={block.text} language={block.lang} />

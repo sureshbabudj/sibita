@@ -3,6 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import react from "@vitejs/plugin-react";
 import { build, type Plugin, type ResolvedConfig } from "vite";
+import { mermaidSvg } from "./vite-plugin-mermaid-svg";
 
 interface DocsSsgPage {
   path: string;
@@ -63,7 +64,7 @@ export function docsSsg(): Plugin {
           base: config.base,
           mode: config.mode,
           logLevel: "warn",
-          plugins: [react()],
+          plugins: [mermaidSvg(), react()],
           resolve: {
             alias: {
               "@": resolve(config.root, "src"),

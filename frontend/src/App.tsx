@@ -41,6 +41,7 @@ import {
 import { toast } from "sonner";
 import { AccessGate } from "@/components/AccessGate";
 import { GlobalSearch } from "@/components/GlobalSearch";
+import { Logo } from "@/components/Logo";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -74,24 +75,6 @@ const DOCS_URL =
   (import.meta.env.VITE_DOCS_URL as string | undefined)?.trim() || "/docs";
 
 const DocsPage = lazy(() => import("@/pages/DocsPage"));
-
-const Icon = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    viewBox="0 0 32 32"
-    className="w-full h-full"
-    fill="none"
-    aria-hidden
-  >
-    <path
-      d="M8.5 16.5a7.5 7.5 0 0 1 15 0"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-    />
-    <circle cx="16" cy="19" r="3" fill="currentColor" />
-  </svg>
-);
 
 export default function App({ initialEntries }: { initialEntries?: string[] } = {}) {
   const [client] = useState(
@@ -379,9 +362,9 @@ function DeskRoutes() {
       <Link
         to="/tickets"
         title="Sibita"
-        className="mb-4 flex size-8 items-center justify-center rounded-lg bg-signal-500 p-1 text-white"
+        className="mb-4 flex size-8 items-center justify-center rounded-lg"
       >
-        <Icon />
+        <Logo className="size-full" />
       </Link>
 
       <nav aria-label="Primary" className="flex flex-1 flex-col items-center gap-1.5">
@@ -423,8 +406,8 @@ function DeskRoutes() {
           onClick={() => setSidebarOpen(false)}
           className="flex items-center gap-2"
         >
-          <span className="flex size-7 items-center justify-center rounded-md bg-signal-500 p-0.5 text-white">
-            <Icon />
+          <span className="flex size-7 items-center justify-center rounded-md">
+            <Logo className="size-full" />
           </span>
           <span className="text-sm font-bold tracking-tight text-ink-50">Sibita</span>
         </Link>

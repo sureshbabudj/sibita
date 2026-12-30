@@ -234,6 +234,25 @@
   }
 }
 
+.pele-diagram {
+  --pele-bg: var(--card);
+  --pele-fg: var(--foreground);
+  --pele-muted: var(--muted-foreground);
+  --pele-line: var(--foreground);
+  --pele-surface: var(--secondary);
+  --pele-surface-alt: var(--accent);
+  --pele-border: var(--border);
+  --pele-accent: var(--chart-1);
+  --pele-series-1: var(--chart-1);
+  --pele-series-2: var(--chart-5);
+  --pele-series-3: var(--chart-2);
+  --pele-series-4: var(--chart-4);
+  --pele-series-5: var(--chart-3);
+  --pele-font: var(--font-sans);
+  --pele-font-mono: var(--font-mono);
+  --pele-radius: 8px;
+}
+
 @keyframes signal-sweep {
   from {
     box-shadow: inset 0 0 0 100px
